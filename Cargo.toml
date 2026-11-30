@@ -52,7 +52,7 @@ default-features = false
 optional = true
 
 [dev-dependencies]
-qubit-config = "^0.15"
+qubit-config = { version = "^0.16", path = "../rs-config" }
 qubit-fs-local = { version = "^0.12", path = "../rs-fs-local" }
 tempfile = "^3.27"
 
