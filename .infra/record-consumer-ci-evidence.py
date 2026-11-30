@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEPENDENCY_TABLE = PROJECT_ROOT / ".infra/ci/local-path-dependencies.tsv"
+EXPECTED_DEPENDENCY_ROW_COUNT = 10
 
 
 def command_output(*command: str) -> str:
@@ -90,7 +91,10 @@ def self_test() -> None:
         project = root / "project"
         project.mkdir()
         dependency_table = project / "dependencies.tsv"
-        rows = [f"dep-{index}\tqubit-dep-{index}\t{'a' * 40}" for index in range(7)]
+        rows = [
+            f"dep-{index}\tqubit-dep-{index}\t{'a' * 40}"
+            for index in range(EXPECTED_DEPENDENCY_ROW_COUNT)
+        ]
         dependency_table.write_text("\n".join(rows) + "\n", encoding="utf-8")
         def fake_command_output(*command: str) -> str:
             if len(command) >= 3 and command[:2] == ("git", "-C"):
@@ -104,6 +108,22 @@ def self_test() -> None:
             if command[:3] == ("rustc", "+1.94.0", "-vV"):
                 return "host: x86_64-unknown-linux-gnu"
             return "Linux x86_64"
+
+        with patch(__name__ + ".PROJECT_ROOT", project), patch(
+            __name__ + ".DEPENDENCY_TABLE", dependency_table
+        ), patch(__name__ + ".command_output", fake_command_output):
+            actual, errors = dependency_revisions()
+            assert len(actual) == EXPECTED_DEPENDENCY_ROW_COUNT and not errors, (actual, errors)
+            dependency_table.write_text(
+                dependency_table.read_text(encoding="utf-8").replace("\t" + "a" * 40, "\t" + "c" * 40, 1),
+                encoding="utf-8",
+            )
+            _, errors = dependency_revisions()
+            assert any("expected " + "c" * 40 + ", found " + "a" * 40 in error for error in errors), errors
+            dependency_table.write_text(
+                "\n".join(rows) + "\n",
+                encoding="utf-8",
+            )
 
         def fill_locks(script: str, run: Path, empty: Path | None = None) -> None:
             for lock in expected_locks(script):
@@ -238,8 +258,10 @@ def dependency_revisions() -> tuple[list[str], list[str]]:
 
     actual_lines: list[str] = []
     errors: list[str] = []
-    if len(entries) != 7:
-        errors.append(f"expected 7 pinned dependency rows, found {len(entries)}")
+    if len(entries) != EXPECTED_DEPENDENCY_ROW_COUNT:
+        errors.append(
+            f"expected {EXPECTED_DEPENDENCY_ROW_COUNT} pinned dependency rows, found {len(entries)}"
+        )
     for relative, repository, expected in entries:
         checkout = (PROJECT_ROOT / relative).resolve()
         actual = command_output("git", "-C", str(checkout), "rev-parse", "HEAD")
