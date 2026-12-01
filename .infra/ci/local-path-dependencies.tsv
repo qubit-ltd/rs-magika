@@ -2,10 +2,10 @@
 ../rs-fs	https://github.com/qubit-ltd/rs-fs.git	f988470c0099fc4b744abfb7a75b02acf9520c7b
 ../rs-fs-local	https://github.com/qubit-ltd/rs-fs-local.git	7d3fd746a4d85d051e66dac06b459af1a40d6f7a
 ../rs-fs-testkit	https://github.com/qubit-ltd/rs-fs-testkit.git	29cf8537c9c4245a696f08740e3ddf0c82e01744
-../rs-mime	https://github.com/qubit-ltd/rs-mime.git	b590bb6d0cacc3deeafa3ccd92d01dd187048e59
+../rs-mime	https://github.com/qubit-ltd/rs-mime.git	a675cef9f24ec38ca8d68af05f7a488f1a60122e
 ../rs-operation	https://github.com/qubit-ltd/rs-operation.git	893bcf6c7efb397cc8fac2f7fe18fb5e87017e63
 ../rs-fs-registry	https://github.com/qubit-ltd/rs-fs-registry.git	85968bddc6938de1ca33b709a47bb5e0d2f693e6
 ../rs-local-files	https://github.com/qubit-ltd/rs-local-files.git	028403a484f91b38f95ba424c0a9c6496fe4df70
-../rs-config	https://github.com/qubit-ltd/rs-config.git	95d1e91c1526ff14bca865dc4f19fed45dc3e3fe
-../rs-value	https://github.com/qubit-ltd/rs-value.git	e66b518f3db5747deefd06533f1b09a34fcf3838
-../rs-datatype	https://github.com/qubit-ltd/rs-datatype.git	0e228f905b0c8b52321558ab86f6c0facb05dd8c
+../rs-config	https://github.com/qubit-ltd/rs-config.git	bfa14cb208ce1d0667d97e8e80e6022573149837
+../rs-value	https://github.com/qubit-ltd/rs-value.git	61db4458f5b133939d9126a7cd416bab2a8116b0
+../rs-datatype	https://github.com/qubit-ltd/rs-datatype.git	dca68d7910bc27afabe371fe47530222c03b8f70
