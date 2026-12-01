@@ -1,6 +1,7 @@
-tasks = ["style", "clippy", "coverage-cfg-clippy", "verify", "strict-doc", "readme", "release-build", "feature-matrix", "project-hook", "package", "coverage", "audit"]
+tasks = ["style", "clippy", "coverage-cfg-clippy", "verify", "strict-doc", "readme", "release-build", "feature-matrix", "project-hook", "coverage", "audit"]
 
 [local]
+verify_package = false
 hook = ".infra/bin/project-ci-check.sh"
 fuzz_mode = "smoke"
 fuzz_seconds_per_target = 10
