@@ -16,6 +16,8 @@ use qubit_mime::MimeError;
 use qubit_mime::MimeResult;
 use qubit_operation::ChildOutcomeKind;
 use qubit_operation::OperationScope;
+#[cfg(test)]
+use qubit_operation::ResourceScope;
 use qubit_operation::ResourceScopeError;
 use qubit_operation::ResourceScopeOptions;
 
@@ -30,6 +32,15 @@ use super::worker_input::WorkerInput;
 
 mod internal;
 use internal::RejectedJob;
+
+#[cfg(test)]
+type RetainScopeBeforeCommitHook = Box<dyn FnOnce(&ResourceScope)>;
+
+#[cfg(test)]
+thread_local! {
+    static RETAIN_SCOPE_BEFORE_COMMIT_HOOK: std::cell::RefCell<Option<RetainScopeBeforeCommitHook>> =
+        std::cell::RefCell::new(None);
+}
 
 /// Runtime, byte, task, and optional parent-scope admission for one request.
 pub(crate) struct RequestAdmission {
@@ -425,6 +436,12 @@ impl RequestAdmission {
             self.bytes.take().expect("unregistered admission retains byte capacity"),
             false,
         ));
+        #[cfg(test)]
+        RETAIN_SCOPE_BEFORE_COMMIT_HOOK.with(|hook| {
+            if let Some(hook) = hook.borrow_mut().take() {
+                hook(request_scope.scope());
+            }
+        });
         let resource = match reservation.commit_with(Arc::clone(&owner), Arc::new(RequestResourceCleanup)) {
             Ok(resource) => resource,
             Err(error) => {
@@ -550,6 +567,68 @@ mod tests {
             )
             .all_released()
         );
+    }
+
+    #[test]
+    fn test_rejected_scope_commit_returns_admission_resources() {
+        let manager = OperationManager::new(ManagerOptions::default()).unwrap();
+        let service_usage = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let operation = manager
+            .try_submit(OperationOptions::default(), {
+                let service_usage = Arc::clone(&service_usage);
+                move |scope| {
+                    let budget = Arc::new(ByteBudget::new(8));
+                    let state = Arc::new(TaskState::new(707, None));
+                    let service = ServicePermit::try_acquire(&service_usage, 1).unwrap();
+                    let bytes = budget.try_acquire(8).unwrap();
+                    let mut admission = RequestAdmission::new(Arc::clone(&state), service, bytes);
+                    super::RETAIN_SCOPE_BEFORE_COMMIT_HOOK.with(|hook| {
+                        *hook.borrow_mut() = Some(Box::new(|request_scope| {
+                            request_scope.end();
+                        }));
+                    });
+
+                    let error = match admission.retain_in_scope(&scope) {
+                        Ok(()) => return Err("ended resource scope accepted the commit".to_owned()),
+                        Err(error) => error,
+                    };
+                    if !error
+                        .to_string()
+                        .contains("operation scope rejected inference resource commit")
+                    {
+                        return Err(format!("unexpected commit error: {error}"));
+                    }
+                    let service_returned = admission.service.is_some();
+                    let bytes_returned = admission.bytes.is_some();
+                    let owner_unattached = state.request_resource_owner().is_none();
+
+                    drop(admission);
+                    let service_capacity_released = service_usage.load(Ordering::Acquire) == 0;
+                    let byte_capacity_released = budget.try_acquire(8).is_some();
+                    Ok::<_, String>((
+                        service_returned,
+                        bytes_returned,
+                        owner_unattached,
+                        service_capacity_released,
+                        byte_capacity_released,
+                    ))
+                }
+            })
+            .unwrap();
+        let mut operation = operation.into_async();
+
+        let outcome = block_on(operation.wait_outcome(), "rejected resource commit outcome").unwrap();
+        let (service_returned, bytes_returned, owner_unattached, service_capacity_released, byte_capacity_released) =
+            match outcome {
+                OperationOutcome::Succeeded(observations) => observations,
+                other => panic!("rejected resource commit assertions failed: {other:?}"),
+            };
+        assert!(service_returned, "service capacity returns to the admission");
+        assert!(bytes_returned, "byte capacity returns to the admission");
+        assert!(owner_unattached, "a rejected owner is never attached");
+        assert!(service_capacity_released, "service permit counter is reset to zero");
+        assert!(byte_capacity_released, "dropping the admission releases byte capacity");
+        assert!(block_on(operation.wait_settlement(), "rejected resource commit settlement").all_released());
     }
 
     #[test]
