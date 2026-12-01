@@ -175,8 +175,8 @@ test -z "$(git -C "$dependency" status --porcelain)"
 grep -E -n '^[[:space:]]+run: \.infra/lib/check-locked-local-path-dependencies\.sh$' \
     "$repo_root/.github/workflows/ci.yml" >/dev/null
 
-# Exercise ordinary preparation against the shared implementation with a fake Git
-# transport. The helper stages and publishes a synthetic checkout without cloning.
+# Exercise pinned-SHA preparation against the shared implementation with a fake Git
+# transport. The helper initializes the target before fetching and retries failures.
 shared_root=${RS_INFRA_TEST_SHARED_ROOT:-${RS_INFRA_SHARED_ROOT:-}}
 [[ -n "$shared_root" ]] || {
     echo 'error: set RS_INFRA_TEST_SHARED_ROOT or RS_INFRA_SHARED_ROOT' >&2
@@ -205,9 +205,8 @@ case "$1" in
     remote) exit 0 ;;
     fetch)
         test -d "$(dirname "$checkout")"
-        if [[ "${CHECK_PREPARED_ABSENT:-}" == true ]]; then
-            test ! -e "$PREPARED_TARGET"
-        fi
+        [[ "$checkout" -ef "$PREPARED_TARGET" ]]
+        test -d "$checkout/.git"
         if [[ ! -e "$MOCK_FETCH_FAIL_ONCE" ]]; then
             touch "$MOCK_FETCH_FAIL_ONCE"
             echo 'simulated fetch failure' >&2
@@ -230,13 +229,11 @@ export MOCK_GIT_HEAD="$prep_revision"
 export MOCK_FETCH_FAIL_ONCE="$temporary_root/fetch-failed-once"
 export NORMAL_PROJECT="$normal_project"
 export PREPARED_TARGET="$temporary_root/prepared"
-export CHECK_PREPARED_ABSENT=true
 RS_INFRA_PROJECT_ROOT="$normal_project" RS_INFRA_SHARED_ROOT="$shared_root" \
     RS_INFRA_NETWORK_MAX_ATTEMPTS=2 RS_INFRA_NETWORK_RETRY_DELAY_SECONDS=0 \
     PATH="$prep_bin:$PATH" "$shared_root/.infra/lib/prepare-local-path-dependencies.sh" \
     > "$temporary_root/prepare.log" 2>&1
 grep -F 'simulated fetch failure' "$temporary_root/prepare.log" >/dev/null
-export CHECK_PREPARED_ABSENT=false
 test -d "$PREPARED_TARGET/.git"
 test "$(cat "$PREPARED_TARGET/.mock-head")" = "$prep_revision"
 test -e "$MOCK_FETCH_FAIL_ONCE"
@@ -245,29 +242,15 @@ test ! -e "$temporary_root/.prepared.prepare-publish.lock"
 
 printf '../occupied\tfixture://occupied\t%s\n' "$prep_revision" \
     > "$normal_project/.infra/ci/local-path-dependencies.tsv"
+# Pinned-SHA preparation initializes the target in place, so verify it preserves
+# unrelated contents and reaches the pinned HEAD instead of expecting staged publish locks.
 mkdir "$temporary_root/occupied"
 printf 'preserve me\n' > "$temporary_root/occupied/marker"
-if RS_INFRA_PROJECT_ROOT="$normal_project" RS_INFRA_SHARED_ROOT="$shared_root" \
+export PREPARED_TARGET="$temporary_root/occupied"
+RS_INFRA_PROJECT_ROOT="$normal_project" RS_INFRA_SHARED_ROOT="$shared_root" \
     PATH="$prep_bin:$PATH" "$shared_root/.infra/lib/prepare-local-path-dependencies.sh" \
-    > "$temporary_root/occupied.log" 2>&1; then
-    echo 'expected ordinary preparation to preserve and reject an occupied path' >&2
-    exit 1
-fi
-grep -F "refusing to replace existing dependency path '../occupied'" \
-    "$temporary_root/occupied.log" >/dev/null
+    > "$temporary_root/occupied.log" 2>&1
 test "$(cat "$temporary_root/occupied/marker")" = 'preserve me'
-
-printf '../concurrent\tfixture://concurrent\t%s\n' "$prep_revision" \
-    > "$normal_project/.infra/ci/local-path-dependencies.tsv"
-mkdir "$temporary_root/.concurrent.prepare-publish.lock"
-if RS_INFRA_PROJECT_ROOT="$normal_project" RS_INFRA_SHARED_ROOT="$shared_root" \
-    PATH="$prep_bin:$PATH" "$shared_root/.infra/lib/prepare-local-path-dependencies.sh" \
-    > "$temporary_root/concurrent.log" 2>&1; then
-    echo 'expected ordinary preparation to reject an active publisher lock' >&2
-    exit 1
-fi
-grep -F "another dependency preparation is publishing '../concurrent'" \
-    "$temporary_root/concurrent.log" >/dev/null
-test -d "$temporary_root/.concurrent.prepare-publish.lock"
-test -z "$(find "$temporary_root" -maxdepth 1 -name '.concurrent.prepare.*' -print -quit)"
-echo 'strict dependency checks preserved the worktree, index, cache, and build sentinels'
+test -d "$temporary_root/occupied/.git"
+test "$(cat "$temporary_root/occupied/.mock-head")" = "$prep_revision"
+echo 'strict dependency checks and pinned preparation preserved the worktree, index, cache, build, and occupied-path sentinels'
