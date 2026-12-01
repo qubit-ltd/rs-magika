@@ -25,6 +25,8 @@ use std::task::Waker;
 
 use qubit_config::Config;
 use qubit_magika::MagikaMimeDetector;
+use qubit_magika::MagikaMimeDetectorBuilder;
+use qubit_magika::ManagedInferenceRuntime;
 use qubit_mime::CONFIG_MIME_AMBIGUOUS_MIME_MAPPING;
 use qubit_mime::CONFIG_MIME_DETECTOR_DEFAULT;
 use qubit_mime::CONFIG_MIME_ENABLE_PRECISE_DETECTION;
@@ -38,8 +40,11 @@ use qubit_mime::MimeDetector;
 use qubit_mime::MimeDetectorAdapter;
 use qubit_mime::MimeDetectorBackend;
 use qubit_mime::MimeError;
+use qubit_operation::GroupOptions;
 use qubit_operation::ManagerOptions;
 use qubit_operation::OperationManager;
+use qubit_operation::OperationOptions;
+use qubit_operation::OperationOutcome;
 use qubit_operation::ShutdownMode;
 use tempfile::NamedTempFile;
 
@@ -99,6 +104,52 @@ fn test_magika_content_backend_detects_complete_input() {
         candidates
     );
     assert_eq!(reader.position(), 4);
+}
+
+/// The async builder waits for a ready worker before returning a detector.
+#[test]
+fn test_async_builder_initializes_worker_before_detection() {
+    let detector =
+        block_on(MagikaMimeDetectorBuilder::default().build_async()).expect("async builder should initialize Magika");
+    let candidates =
+        MimeDetectorBackend::guess_from_content(&detector, include_bytes!("fixtures/real_files/script.py"))
+            .expect("detector returned by async builder should classify content");
+    assert_eq!(candidates, vec!["text/x-python"]);
+}
+
+/// Scoped runtime detection classifies owned bytes and releases the child.
+#[test]
+fn test_managed_runtime_detect_bytes_returns_result_and_settles() {
+    let manager = OperationManager::new(ManagerOptions::default()).expect("manager should initialize");
+    let runtime =
+        Arc::new(ManagedInferenceRuntime::new(manager.clone(), 1024 * 1024).expect("runtime should initialize"));
+    let service = manager
+        .group(GroupOptions { capacity: 2 })
+        .expect("service group should initialize");
+    let request_runtime = Arc::clone(&runtime);
+    let mut request_options = OperationOptions::default();
+    request_options.limits.child_operations = 2;
+    let mut request = service
+        .as_async()
+        .try_submit(request_options, move |scope| async move {
+            request_runtime
+                .detect_bytes(&scope, include_bytes!("fixtures/real_files/script.py").to_vec())
+                .await
+        })
+        .expect("managed detection operation should be admitted");
+    let outcome = block_on(request.wait_outcome()).expect("managed detection outcome should be available");
+    let mime = match outcome {
+        OperationOutcome::Succeeded(mime) => mime,
+        OperationOutcome::Failed(error) => panic!("managed detection failed: {error:?}"),
+        other => panic!("managed detection did not finish: {other:?}"),
+    };
+    assert_eq!(mime.as_deref(), Some("text/x-python"));
+    assert!(block_on(request.wait_settlement()).all_released());
+    assert!(
+        runtime
+            .shutdown_blocking(ShutdownMode::Drain, std::time::Duration::from_secs(2))
+            .worker_stopped
+    );
 }
 
 fn block_on<F: Future>(future: F) -> F::Output {
