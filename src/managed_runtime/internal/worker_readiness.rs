@@ -5,48 +5,19 @@
 //
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
-//! Session startup notification from the inference worker to its constructor.
+//! Constructor-side wait for the worker's session initialization result.
 
-use std::future::poll_fn;
 use std::sync::Arc;
-use std::sync::Condvar;
-use std::sync::Mutex;
-use std::task::Poll;
-use std::task::Waker;
 
-use qubit_mime::MimeError;
 use qubit_mime::MimeResult;
 
-use crate::internal::waker_notify;
+use super::readiness::Readiness;
+use super::worker_ready_signal::WorkerReadySignal;
 
 /// Waits for the worker's one session initialization result.
 pub(super) struct WorkerReadiness {
     /// State shared with the worker's signal.
     shared: Arc<Readiness>,
-}
-
-/// Publishes successful initialization or a terminal startup error.
-pub(super) struct WorkerReadySignal {
-    /// State retained until the result is published.
-    shared: Option<Arc<Readiness>>,
-}
-
-/// Result and notifications shared by the two sides of worker startup.
-#[derive(Default)]
-struct Readiness {
-    /// Startup result and the asynchronous constructor's waker.
-    state: Mutex<ReadinessState>,
-    /// Wakes the synchronous constructor on completion.
-    ready: Condvar,
-}
-
-/// Startup state accessed under one lock to avoid lost async wakeups.
-#[derive(Default)]
-struct ReadinessState {
-    /// Result set once by the worker and taken once by its constructor.
-    result: Option<MimeResult<()>>,
-    /// Constructor to wake after the result is available.
-    waker: Option<Waker>,
 }
 
 impl WorkerReadiness {
@@ -57,9 +28,7 @@ impl WorkerReadiness {
     /// The constructor's waiter and the worker's publishing signal.
     pub(super) fn pair() -> (Self, WorkerReadySignal) {
         let shared = Arc::new(Readiness::default());
-        let signal = WorkerReadySignal {
-            shared: Some(Arc::clone(&shared)),
-        };
+        let signal = WorkerReadySignal::new(Arc::clone(&shared));
         (Self { shared }, signal)
     }
 
@@ -70,13 +39,7 @@ impl WorkerReadiness {
     /// Returns the initialization error or a backend error if the worker exits
     /// before sending a result.
     pub(super) fn wait_blocking(self) -> MimeResult<()> {
-        let mut state = self.shared.state.lock().unwrap_or_else(|error| error.into_inner());
-        loop {
-            if let Some(result) = state.result.take() {
-                return result;
-            }
-            state = self.shared.ready.wait(state).unwrap_or_else(|error| error.into_inner());
-        }
+        self.shared.wait_blocking()
     }
 
     /// Waits for the result without blocking the polling executor.
@@ -86,76 +49,14 @@ impl WorkerReadiness {
     /// Returns the initialization error or a backend error if the worker exits
     /// before sending a result.
     pub(super) async fn wait_async(self) -> MimeResult<()> {
-        poll_fn(|context| {
-            let candidate = context.waker().clone();
-            let mut state = self.shared.state.lock().unwrap_or_else(|error| error.into_inner());
-            if let Some(result) = state.result.take() {
-                return Poll::Ready(result);
-            }
-            let previous = state.waker.replace(candidate);
-            drop(state);
-            drop(previous);
-            Poll::Pending
-        })
-        .await
+        self.shared.wait_async().await
     }
 }
 
 impl Drop for WorkerReadiness {
     /// Releases a registered constructor waker when startup is cancelled.
     fn drop(&mut self) {
-        let waker = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .waker
-            .take();
-        drop(waker);
-    }
-}
-
-impl WorkerReadySignal {
-    /// Publishes the model session's result and wakes the constructor.
-    ///
-    /// # Parameters
-    ///
-    /// * `result` - Success or the original initialization error.
-    pub(super) fn finish(mut self, result: MimeResult<()>) {
-        if let Some(shared) = self.shared.take() {
-            shared.publish(result);
-        }
-    }
-}
-
-impl Drop for WorkerReadySignal {
-    /// Reports a worker exit that did not publish an initialization result.
-    fn drop(&mut self) {
-        if let Some(shared) = self.shared.take() {
-            shared.publish(Err(MimeError::detector_backend(
-                "magika",
-                "worker exited during initialization",
-            )));
-        }
-    }
-}
-
-impl Readiness {
-    /// Stores the producer's terminal result before notifying the constructor.
-    ///
-    /// # Parameters
-    ///
-    /// * `result` - Worker startup result to publish.
-    fn publish(&self, result: MimeResult<()>) {
-        let waker = {
-            let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-            state.result = Some(result);
-            state.waker.take()
-        };
-        self.ready.notify_one();
-        if let Some(waker) = waker {
-            waker_notify::wake(waker);
-        }
+        self.shared.clear_waker();
     }
 }
 

@@ -17,13 +17,12 @@ use std::sync::mpsc;
 use std::sync::mpsc::SyncSender;
 use std::task::Context;
 use std::task::Poll;
-use std::thread::JoinHandle;
 
+#[cfg(test)]
 use magika::AsyncInput;
 use magika::Error as MagikaError;
 use magika::Features;
 use magika::FeaturesOrRuled;
-use magika::Result as MagikaResult;
 use magika::Session;
 use qubit_mime::MimeError;
 use qubit_mime::MimeResult;
@@ -73,8 +72,25 @@ use self::worker_state::WorkerState;
 #[path = "internal/worker_readiness.rs"]
 mod worker_readiness;
 
+#[path = "internal/worker_ready_signal.rs"]
+mod worker_ready_signal;
+
+#[path = "internal/readiness.rs"]
+mod readiness;
+
+#[path = "internal/readiness_state.rs"]
+mod readiness_state;
+
+#[path = "internal/starting_worker.rs"]
+mod starting_worker;
+
+#[path = "internal/sampling_input.rs"]
+mod sampling_input;
+
+use self::sampling_input::SamplingInput;
+use self::starting_worker::StartingWorker;
 use self::worker_readiness::WorkerReadiness;
-use self::worker_readiness::WorkerReadySignal;
+use self::worker_ready_signal::WorkerReadySignal;
 
 #[path = "internal/worker_loop.rs"]
 mod worker_loop;
@@ -166,19 +182,6 @@ impl std::fmt::Debug for ManagedInferenceRuntime {
             .debug_struct("ManagedInferenceRuntime")
             .finish_non_exhaustive()
     }
-}
-
-/// Owns a worker during startup. Dropping it disconnects the job queue
-/// without waiting for native session initialization to finish.
-struct StartingWorker {
-    /// Queue sender that keeps the worker alive after it initializes.
-    sender: SyncSender<Job>,
-    /// Handle for the session-owning thread.
-    handle: JoinHandle<()>,
-    /// Admission state shared with the worker.
-    admission_gate: Arc<Mutex<AdmissionGate>>,
-    /// Tasks whose resources have not yet been released.
-    tasks: Arc<Mutex<Vec<Arc<TaskState>>>>,
 }
 
 impl ManagedInferenceRuntime {
@@ -748,7 +751,7 @@ impl ManagedInferenceRuntime {
             let io_in_flight = input.io_in_flight();
             admission.require_provider_driver();
             let mut guard = ProviderDriverGuard::new_sampling(input, Arc::clone(&state));
-            let input = SamplingInput(guard.input.as_mut().expect("sampling input remains owned"));
+            let input = SamplingInput::new(guard.input.as_mut().expect("sampling input remains owned"));
             let sampled = admission
                 .run_provider_operation_with_status(scope, FeaturesOrRuled::extract_async(input), io_in_flight)
                 .await;
@@ -1356,21 +1359,12 @@ fn identify_features(
         .map_err(map_error)
 }
 
-/// Borrows a Provider input for extraction while the guard retains ownership.
-struct SamplingInput<'a>(&'a mut AsyncProviderInput);
-
-impl AsyncInput for SamplingInput<'_> {
-    fn length(&self) -> impl Future<Output = MagikaResult<u64>> {
-        self.0.length()
-    }
-
-    fn read_at(&mut self, buffer: &mut [u8], offset: u64) -> impl Future<Output = MagikaResult<()>> {
-        self.0.read_at(buffer, offset)
-    }
-}
-
 /// Checks the private provider stop marker without treating an ordinary
 /// interrupted read as cancellation.
+///
+/// # Parameters
+///
+/// * `error` - Provider error to check for a private stop marker.
 fn is_provider_stop_marker(error: &MagikaError) -> bool {
     matches!(
         error,

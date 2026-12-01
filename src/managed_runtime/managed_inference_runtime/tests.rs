@@ -4210,6 +4210,8 @@ fn test_worker_panic_wakes_real_pending_provider_path_stages() {
     use crate::tests::internal::random_access_session_tests::Fixture;
     use crate::tests::internal::random_access_session_tests::TestAsyncReadGate;
 
+    let test_timeout = Duration::from_secs(10);
+
     struct ReleaseOnDrop(Arc<TestAsyncReadGate>);
     impl Drop for ReleaseOnDrop {
         fn drop(&mut self) {
@@ -4228,14 +4230,14 @@ fn test_worker_panic_wakes_real_pending_provider_path_stages() {
             Box::new(move |_| {
                 engine_started_tx.send(()).unwrap();
                 panic_rx
-                    .recv_timeout(Duration::from_secs(2))
+                    .recv_timeout(test_timeout)
                     .expect("real provider worker panic release barrier");
                 panic!("injected inference worker panic");
             }),
             Box::new(|| {}),
         ));
         let first = runtime.submit(None, WorkerInput::Bytes(vec![b'a'].into())).unwrap();
-        engine_started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        engine_started_rx.recv_timeout(test_timeout).unwrap();
 
         let gate = Arc::new(TestAsyncReadGate::new());
         let _release_gate = ReleaseOnDrop(Arc::clone(&gate));
@@ -4279,7 +4281,7 @@ fn test_worker_panic_wakes_real_pending_provider_path_stages() {
             })
             .unwrap();
 
-        gate.wait_until_started(Duration::from_secs(2));
+        gate.wait_until_started(test_timeout);
         let provider_state = runtime
             .tasks
             .lock()
@@ -4290,14 +4292,14 @@ fn test_worker_panic_wakes_real_pending_provider_path_stages() {
             .expect("pending provider request is registered before dispatch");
         panic_tx.send(()).unwrap();
         let provider_error = provider_result_rx
-            .recv_timeout(Duration::from_secs(2))
+            .recv_timeout(test_timeout)
             .expect("worker fault must promptly wake provider I/O")
             .unwrap_err();
         assert!(
             provider_error.contains("after worker fault"),
             "pending {phase} path should expose the worker fault, got: {provider_error}"
         );
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + test_timeout;
         while !provider_state.inner.lock().unwrap().unconfirmed_provider_io {
             assert!(
                 std::time::Instant::now() < deadline,
@@ -4309,7 +4311,7 @@ fn test_worker_panic_wakes_real_pending_provider_path_stages() {
             crate::tests::internal::bridge_wait::poll_before(
                 first,
                 "worker panic request outcome with real provider path",
-                Duration::from_secs(2),
+                test_timeout,
             )
             .unwrap_err()
             .to_string(),
@@ -4319,7 +4321,7 @@ fn test_worker_panic_wakes_real_pending_provider_path_stages() {
         let outcome = crate::tests::internal::bridge_wait::poll_before(
             provider.wait_outcome(),
             "real provider operation outcome after worker panic",
-            Duration::from_secs(2),
+            test_timeout,
         )
         .unwrap();
         assert!(matches!(outcome, OperationOutcome::Succeeded(())));

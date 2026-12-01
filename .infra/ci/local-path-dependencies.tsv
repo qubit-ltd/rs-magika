@@ -6,6 +6,6 @@
 ../rs-operation	https://github.com/qubit-ltd/rs-operation.git	893bcf6c7efb397cc8fac2f7fe18fb5e87017e63
 ../rs-fs-registry	https://github.com/qubit-ltd/rs-fs-registry.git	85968bddc6938de1ca33b709a47bb5e0d2f693e6
 ../rs-local-files	https://github.com/qubit-ltd/rs-local-files.git	028403a484f91b38f95ba424c0a9c6496fe4df70
-../rs-config	https://github.com/qubit-ltd/rs-config.git	98f39a797f751180fdc6e67f66181aef75afda40
-../rs-value	https://github.com/qubit-ltd/rs-value.git	cc496db71bb04e1f6572e498ed74402655c5095b
+../rs-config	https://github.com/qubit-ltd/rs-config.git	e862790b5c974e4890f2b4c6132e346724b14c51
+../rs-value	https://github.com/qubit-ltd/rs-value.git	3ccb262477eb8c0dc9f5377efc72aa30390ea7e4
 ../rs-datatype	https://github.com/qubit-ltd/rs-datatype.git	9a0d94864df474576c248f6f58ee4d5104e9b458
