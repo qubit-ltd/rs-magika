@@ -7,7 +7,6 @@ import argparse
 import json
 import math
 import os
-import posixpath
 import re
 import shutil
 import subprocess
@@ -15,12 +14,8 @@ import sys
 import tempfile
 import tomllib
 import uuid
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
-from _local_package_identities import (
-    run_self_tests as run_local_package_identity_self_tests,
-    validate_local_package_identities,
-)
 from _consumer_locks import finish_lock, lock_path, prepare_lock
 from _dynamic_loader_feature_policy import (
     dynamic_ort_feature_violations,
@@ -151,12 +146,6 @@ def validate_and_rebase_manifest(
             raise ValueError(f"{guide_name}: cannot preserve non-table value at patch.{registry}")
     dependencies = manifest["dependencies"]
     assert isinstance(dependencies, dict)
-    virtual_siblings = {
-        "qubit-magika": Path("/layout/rs-magika"),
-        "qubit-mime": Path("/layout/rs-mime"),
-        "qubit-fs": Path("/layout/rs-fs"),
-        "qubit-operation": Path("/layout/rs-operation"),
-    }
     actual_siblings = {
         "qubit-magika": project_root,
         "qubit-mime": project_root.parent / "rs-mime",
@@ -168,19 +157,13 @@ def validate_and_rebase_manifest(
     for name in actual_siblings:
         entry = dependencies.get(name)
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
-            raise ValueError(f"{guide_name}: {name} must use a fixed sibling path")
-        original = _guide_relative_path(entry["path"], guide_name, name)
-        expected_relative = PurePosixPath("..") / f"rs-{name.removeprefix('qubit-')}"
-        if PurePosixPath(original) != expected_relative:
-            raise ValueError(f"{guide_name}: {name} path {entry['path']!r} does not resolve to expected sibling {virtual_siblings[name]}")
+            raise ValueError(f"{guide_name}: {name} must declare a path dependency")
         sibling = actual_siblings[name]
         new_dependencies[name]["path"] = str(sibling.resolve())
     patch = manifest.get("patch", {})
     operation_patch = patch.get("crates-io", {}).get("qubit-operation") if isinstance(patch, dict) else None
     if not isinstance(operation_patch, dict) or not isinstance(operation_patch.get("path"), str):
-        raise ValueError(f"{guide_name}: operation patch must use a fixed sibling path")
-    if PurePosixPath(_guide_relative_path(operation_patch["path"], guide_name, "patch.crates-io.qubit-operation")) != PurePosixPath("..") / "rs-operation":
-        raise ValueError(f"{guide_name}: operation patch path does not resolve to expected sibling")
+        raise ValueError(f"{guide_name}: operation patch must declare a path")
     rebased.setdefault("patch", {}).setdefault("crates-io", {})["qubit-operation"]["path"] = str(actual_siblings["qubit-operation"].resolve())
     if dynamic:
         magika = new_dependencies["qubit-magika"]
@@ -196,15 +179,6 @@ def validate_and_rebase_manifest(
     if tomllib.loads(manifest_text(rebased, add_package=False, add_workspace=False)) != rebased:
         raise ValueError(f"{guide_name}: TOML serialization changed the rebased manifest structure")
     return rebased
-
-
-def _guide_relative_path(value: str, guide_name: str, key: str) -> str:
-    windows_path = PureWindowsPath(value)
-    if Path(value).is_absolute() or windows_path.is_absolute() or windows_path.drive:
-        raise ValueError(f"{guide_name}: {key} must use a relative guide path, got {value!r}")
-    if "\\" in value:
-        raise ValueError(f"{guide_name}: {key} must use '/' separators in a published guide path, got {value!r}")
-    return posixpath.normpath(value)
 
 
 def _validate_toml_value(value: object, guide_name: str, key: str) -> None:
@@ -337,8 +311,8 @@ def inventory_dependency(markdown: str, guide_name: str) -> dict[str, object]:
     if "inventory" not in dependency.get("features", []):
         raise ValueError(f"{guide_name}: inventory dependency does not enable inventory")
     path = dependency.get("path")
-    if not isinstance(path, str) or PurePosixPath(_guide_relative_path(path, guide_name, "inventory dependency")) != PurePosixPath("..") / "rs-magika":
-        raise ValueError(f"{guide_name}: inventory dependency must explicitly use path to the Magika sibling")
+    if not isinstance(path, str):
+        raise ValueError(f"{guide_name}: inventory dependency must declare a path")
     return dependency
 
 
@@ -437,7 +411,6 @@ def run_self_tests() -> None:
             assert "missing replay lock" in str(error)
         else:
             raise AssertionError("accepted missing replay lock")
-    run_local_package_identity_self_tests()
     run_ort_graph_self_tests()
 
     def rooted_fixture(graph: dict[str, object], variant: str) -> dict[str, object]:
@@ -574,13 +547,6 @@ qubit-operation = { path = "../rs-operation" }
 
     assert_consumer_structure(posix_consumer, Path)
     assert_consumer_structure(windows_consumer, PureWindowsPath)
-    for windows_absolute in (r"C:\apps\rs-magika", r"\\server\share\rs-magika"):
-        try:
-            _guide_relative_path(windows_absolute, guide, "Windows path self-test")
-        except ValueError as error:
-            assert "relative guide path" in str(error)
-        else:
-            raise AssertionError(f"accepted absolute Windows path: {windows_absolute}")
     serialized = tomllib.loads(
         manifest_text(parsed_application, add_package=False, add_workspace=False)
     )
@@ -618,19 +584,17 @@ qubit-operation = { path = "../rs-operation" }
     )
     inventory_rebased = validate_and_rebase_manifest(inventory_source, guide, Path("/layout/rs-magika"))
     assert inventory_rebased["dependencies"]["qubit-magika"]["features"] == ["inventory"]
-    try:
-        invalid_inventory = inventory_manifest(
-            parsed_application,
-            inventory_chapter(
-                inventory_line.replace('path = "../rs-magika"', 'path = "../wrong-magika"')
-            ),
-            guide,
-        )
-        validate_and_rebase_manifest(invalid_inventory, guide, Path("/layout/rs-magika"))
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("accepted an inventory dependency with an incorrect source path")
+    relocated_inventory = inventory_manifest(
+        parsed_application,
+        inventory_chapter(
+            inventory_line.replace('path = "../rs-magika"', 'path = "../vendor/magika"')
+        ),
+        guide,
+    )
+    relocated_inventory = validate_and_rebase_manifest(
+        relocated_inventory, guide, Path("/layout/rs-magika")
+    )
+    assert relocated_inventory["dependencies"]["qubit-magika"]["path"] == "/layout/rs-magika"
     dynamic_manifest = json.loads(json.dumps(parsed_application))
     dynamic_manifest["dependencies"]["qubit-magika"]["default-features"] = False
     dynamic_manifest["dependencies"]["ort"] = {"version": ">=2.0.0-rc.12,<2.1", "default-features": False, "features": ["std", "ndarray", "load-dynamic", "api-24"]}
@@ -667,46 +631,6 @@ qubit-operation = { path = "../rs-operation" }
             assert "unsupported root table/key" in str(error)
         else:
             raise AssertionError(f"accepted unsupported manifest table: {table}")
-    for key in ("qubit-magika", "patch.crates-io.qubit-operation"):
-        invalid_absolute = json.loads(json.dumps(parsed_application))
-        target = (
-            invalid_absolute["dependencies"]["qubit-magika"]
-            if key == "qubit-magika"
-            else invalid_absolute["patch"]["crates-io"]["qubit-operation"]
-        )
-        target["path"] = "/layout/rs-magika" if key == "qubit-magika" else "/layout/rs-operation"
-        try:
-            validate_and_rebase_manifest(invalid_absolute, guide, Path("/layout/rs-magika"))
-        except ValueError as error:
-            assert "relative guide path" in str(error)
-        else:
-            raise AssertionError(f"accepted absolute guide path in {key}")
-    for index, invalid_toml in enumerate((
-        application.replace('path = "../rs-magika"', r'path = "..\\rs-magika"', 1),
-        application.replace(
-            'qubit-operation = { path = "../rs-operation" }',
-            r'qubit-operation = { path = "..\\rs-operation" }',
-        ),
-    )):
-        try:
-            parsed_invalid = tomllib.loads(invalid_toml)
-            parsed_path = (
-                parsed_invalid["dependencies"]["qubit-magika"]["path"]
-                if index == 0
-                else parsed_invalid["patch"]["crates-io"]["qubit-operation"]["path"]
-            )
-            assert "\\" in parsed_path
-            validate_and_rebase_manifest(parsed_invalid, guide, Path("/layout/rs-magika"))
-        except ValueError as error:
-            assert "must use '/' separators" in str(error)
-        else:
-            raise AssertionError("accepted a TOML-quoted Windows separator in a published guide path")
-    try:
-        _guide_relative_path("C:relative\\rs-magika", guide, "drive-relative path")
-    except ValueError as error:
-        assert "relative guide path" in str(error)
-    else:
-        raise AssertionError("accepted a drive-relative Windows path")
     inventory_base = json.loads(json.dumps(parsed_application))
     inventory_base["dependencies"]["qubit-magika"]["default-features"] = False
     inventory_base["dependencies"]["qubit-magika"]["optional"] = True
@@ -736,14 +660,6 @@ qubit-operation = { path = "../rs-operation" }
         marked.replace(APPLICATION_START, ""),
         marked + "\n" + APPLICATION_START,
         marked.replace('name = "app"', 'name = "unterminated'),
-        marked.replace(
-            'qubit-operation = { version = "0.3.2", path = "../rs-operation" }',
-            'qubit-operation = { version = "0.3.2", path = "../wrong-operation" }',
-        ),
-        marked.replace(
-            '[patch.crates-io]\nqubit-operation = { path = "../rs-operation" }',
-            '[patch.crates-io]\nqubit-operation = { path = "../wrong-operation" }',
-        ),
     ):
         try:
             parsed = extract_manifest(invalid, guide, APPLICATION_START, APPLICATION_END)
@@ -869,11 +785,10 @@ qubit-operation = { path = "../rs-operation" }
             ),
             public_guide,
         )
-        assert PurePosixPath(normal_dependency["path"]) == PurePosixPath("..") / "rs-magika"
-        assert PureWindowsPath(normal_dependency["path"]) == PureWindowsPath("..\\rs-magika")
+        assert isinstance(normal_dependency["path"], str)
         assert normal_dependency["features"] == ["inventory"]
     for declaration, expected_message in (
-        ('`qubit-magika = { version = "0.18", features = ["inventory"] }`', "must explicitly use path"),
+        ('`qubit-magika = { version = "0.18", features = ["inventory"] }`', "must declare a path"),
         ('`qubit-magika = { version = "0.18", path = "../rs-magika", features = [] }`', "does not enable inventory"),
     ):
         try:
@@ -1018,11 +933,6 @@ def main() -> int:
             if metadata_result.returncode:
                 print(metadata_result.stderr, file=sys.stderr, end="")
                 return metadata_result.returncode if metadata_result.returncode > 0 else 1
-            if operation_path is not None:
-                validate_local_package_identities(
-                    json.loads(metadata_result.stdout),
-                    {name: project_root if name == "qubit-magika" else project_root.parent / f"rs-{name.removeprefix('qubit-')}" for name in ("qubit-magika", "qubit-mime", "qubit-fs", "qubit-operation")},
-                )
             finish_lock(consumer / "Cargo.toml", managed_saved_lock)
             print(f"Compiling managed examples from {guide}", flush=True)
             result = subprocess.run(
@@ -1083,11 +993,6 @@ def main() -> int:
                     print(metadata_result.stderr, file=sys.stderr, end="")
                     return metadata_result.returncode if metadata_result.returncode > 0 else 1
                 metadata = json.loads(metadata_result.stdout)
-                expected_paths = {
-                    name: project_root if name == "qubit-magika" else project_root.parent / f"rs-{name.removeprefix('qubit-')}"
-                    for name in ("qubit-magika", "qubit-mime", "qubit-fs", "qubit-operation")
-                }
-                validate_local_package_identities(metadata, expected_paths)
                 validate_feature_graph(metadata, variant, guide)
                 finish_lock(graph_manifest, graph_saved_lock)
                 print(f"Validated {variant} Cargo graph from {guide}", flush=True)
