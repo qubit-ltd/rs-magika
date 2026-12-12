@@ -160,11 +160,16 @@ def validate_and_rebase_manifest(
             raise ValueError(f"{guide_name}: {name} must declare a path dependency")
         sibling = actual_siblings[name]
         new_dependencies[name]["path"] = str(sibling.resolve())
-    patch = manifest.get("patch", {})
-    operation_patch = patch.get("crates-io", {}).get("qubit-operation") if isinstance(patch, dict) else None
-    if not isinstance(operation_patch, dict) or not isinstance(operation_patch.get("path"), str):
-        raise ValueError(f"{guide_name}: operation patch must declare a path")
-    rebased.setdefault("patch", {}).setdefault("crates-io", {})["qubit-operation"]["path"] = str(actual_siblings["qubit-operation"].resolve())
+    source_patches = {
+        "qubit-operation": actual_siblings["qubit-operation"],
+        "qubit-datatype": project_root.parent / "rs-datatype",
+    }
+    registry_patches = rebased.get("patch", {}).get("crates-io", {})
+    for name, sibling in source_patches.items():
+        entry = registry_patches.get(name)
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+            raise ValueError(f"{guide_name}: {name} patch must declare a path")
+        entry["path"] = str(sibling.resolve())
     if dynamic:
         magika = new_dependencies["qubit-magika"]
         ort = new_dependencies.get("ort")
@@ -502,6 +507,7 @@ qubit-fs = { version = "0.4", path = "../rs-fs", default-features = false, featu
 qubit-operation = { version = "0.3.2", path = "../rs-operation" }
 [patch.crates-io]
 qubit-operation = { path = "../rs-operation" }
+qubit-datatype = { path = "../rs-datatype" }
 """
     marked = f"{APPLICATION_START}\n```toml\n{application}```\n{APPLICATION_END}"
     parsed_application = extract_manifest(marked, guide, APPLICATION_START, APPLICATION_END)
@@ -517,6 +523,7 @@ qubit-operation = { path = "../rs-operation" }
     for name, expected_path in expected_fixture_paths.items():
         assert Path(serialized_rebased["dependencies"][name]["path"]).resolve() == expected_path
     assert Path(serialized_rebased["patch"]["crates-io"]["qubit-operation"]["path"]).resolve() == expected_fixture_paths["qubit-operation"]
+    assert Path(serialized_rebased["patch"]["crates-io"]["qubit-datatype"]["path"]).resolve() == (fixture_root.parent / "rs-datatype").resolve()
     assert serialized_rebased["dependencies"]["qubit-mime"]["version"] == "0.22"
     assert serialized_rebased["dependencies"]["qubit-mime"]["default-features"] is False
     assert serialized_rebased["dependencies"]["qubit-mime"]["features"] == ["inventory"]
@@ -540,6 +547,7 @@ qubit-operation = { path = "../rs-operation" }
         assert path_type(deps["qubit-operation"]["path"]) == operation_path
         assert deps["qubit-operation"]["version"] == "0.3.2"
         assert path_type(consumer["patch"]["crates-io"]["qubit-operation"]["path"]) == operation_path
+        assert path_type(consumer["patch"]["crates-io"]["qubit-datatype"]["path"]) == path_type("layout") / "rs-datatype"
         assert path_type(deps["qubit-mime"]["path"]) == mime_path
         assert deps["qubit-mime"]["version"] == "0.22"
         assert deps["qubit-mime"]["default-features"] is False
@@ -868,6 +876,8 @@ edition = "2024"
 """ + "\n".join(entries) + (
         "\n\n[patch.crates-io]\nqubit-operation = { path = "
         + toml_value(str(operation_path))
+        + " }\nqubit-datatype = { path = "
+        + toml_value(str(project_root.parent / "rs-datatype"))
         + " }\n"
         if operation_path is not None
         else "\n"

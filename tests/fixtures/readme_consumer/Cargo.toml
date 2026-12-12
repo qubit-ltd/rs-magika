@@ -20,6 +20,7 @@ ort = { version = ">=2.0.0-rc.12,<2.1", default-features = false, features = ["s
 
 [patch.crates-io]
 qubit-operation = { path = "../../../../rs-operation" }
+qubit-datatype = { path = "../../../../rs-datatype" }
 
 [[bin]]
 name = "magika-inventory-consumer"

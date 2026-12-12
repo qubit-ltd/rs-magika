@@ -44,14 +44,14 @@ Provider 读取，但不接收 parent operation scope。应用若要把 Provider
 需显式调用 managed API。
 
 发布的 crate 不包含源码仓库里的依赖准备脚本。需要准备缺失的兄弟 checkout 时，可运行
-[`prepare-local-path-dependencies.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/prepare-local-path-dependencies.sh)
+[`prepare-local-path-dependencies.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/lib/prepare-local-path-dependencies.sh)
 （不带参数）。准备脚本不会覆盖已有 Git checkout，即使其提交或工作区状态与锁定值不同。
 只读核验请从仓库根运行
 [`check-locked-local-path-dependencies.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/lib/check-locked-local-path-dependencies.sh)。
 它会检查每个固定提交和工作区状态，报告缺失、脏状态或提交不符，但不会修复目录；这与
 [CI 的固定依赖检查](https://github.com/qubit-ltd/rs-magika/blob/main/.github/workflows/ci.yml)一致。
 请对照固定提交清单
-[`local-path-dependencies.tsv`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv)
+[`pinned-source-dependencies.tsv`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)
 检查结果，并审慎处理漂移。
 常规和动态 fixture bootstrap 模式共用同一个准备 helper。发布新建的缺失 checkout 时，目标路径必须通过独占重命名创建。
 工具优先使用 GNU `mv -Tn`（某些系统上 GNU coreutils 命令名为 `gmv`）。在 Darwin 上找不到支持 `-T` 的 `mv` 或 `gmv` 时，
@@ -80,6 +80,7 @@ qubit-spi = "0.14"
 
 [patch.crates-io]
 qubit-operation = { path = "../rs-operation" }
+qubit-datatype = { path = "../rs-datatype" }
 ```
 <!-- fixed-source-application-end -->
 
@@ -339,6 +340,7 @@ ort = { version = ">=2.0.0-rc.12,<2.1", default-features = false, features = ["s
 
 [patch.crates-io]
 qubit-operation = { path = "../rs-operation" }
+qubit-datatype = { path = "../rs-datatype" }
 ```
 <!-- dynamic-loader-application-end -->
 

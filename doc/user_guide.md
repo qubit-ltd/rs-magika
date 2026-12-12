@@ -54,7 +54,7 @@ application code must attach provider sampling to an operation scope.
 
 The source checkout includes dependency preparation helpers that are not
 included in the published crate. To prepare missing sibling checkouts, run
-[`prepare-local-path-dependencies.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/prepare-local-path-dependencies.sh)
+[`prepare-local-path-dependencies.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/lib/prepare-local-path-dependencies.sh)
 without arguments. Preparation leaves any existing Git checkout untouched,
 even when its revision or working tree differs from the lock file. To validate
 the sibling layout read-only, run
@@ -64,7 +64,7 @@ reports missing, dirty, or wrong-revision checkouts, and does not repair them.
 This is the same pinned-dependency check used by
 [CI](https://github.com/qubit-ltd/rs-magika/blob/main/.github/workflows/ci.yml).
 Compare the result with the fixed revisions in
-[`local-path-dependencies.tsv`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv)
+[`pinned-source-dependencies.tsv`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)
 and resolve drift deliberately. The normal and
 dynamic-fixture bootstrap modes share the same preparation helper. Publishing
 a newly prepared missing checkout requires an exclusive rename into the target
@@ -97,6 +97,7 @@ qubit-spi = "0.14"
 
 [patch.crates-io]
 qubit-operation = { path = "../rs-operation" }
+qubit-datatype = { path = "../rs-datatype" }
 ```
 <!-- fixed-source-application-end -->
 
@@ -409,6 +410,7 @@ ort = { version = ">=2.0.0-rc.12,<2.1", default-features = false, features = ["s
 
 [patch.crates-io]
 qubit-operation = { path = "../rs-operation" }
+qubit-datatype = { path = "../rs-datatype" }
 ```
 
 The `api-24` feature requires an ONNX Runtime 1.24 or newer shared library;

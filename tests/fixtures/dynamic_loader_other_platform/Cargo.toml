@@ -16,3 +16,4 @@ qubit-magika = { path = "../../..", default-features = false }
 
 [patch.crates-io]
 qubit-operation = { path = "../../../../rs-operation" }
+qubit-datatype = { path = "../../../../rs-datatype" }

@@ -69,3 +69,4 @@ required-features = ["bundled-onnxruntime"]
 
 [patch.crates-io]
 qubit-operation = { path = "../rs-operation" }
+qubit-datatype = { path = "../rs-datatype" }

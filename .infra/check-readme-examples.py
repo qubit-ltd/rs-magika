@@ -151,6 +151,7 @@ def consumer_manifest(
         + (
             "\n[patch.crates-io]\n"
             f'qubit-operation = {toml_value({"path": str(local_paths["qubit-operation"])})}\n'
+            f'qubit-datatype = {toml_value({"path": str(project_root.parent / "rs-datatype")})}\n'
             if filename is not None
             else ""
         )
@@ -309,6 +310,7 @@ def run_self_tests() -> None:
         expected_operation_path = str(relative_root.parent / "rs-operation")
         assert relative_parsed["dependencies"]["qubit-operation"]["path"] == expected_operation_path
         assert relative_parsed["patch"]["crates-io"]["qubit-operation"]["path"] == expected_operation_path
+        assert relative_parsed["patch"]["crates-io"]["qubit-datatype"]["path"] == str(relative_root.parent / "rs-datatype")
         registry_manifest = consumer_manifest(dependencies, Path("/project"), None)
         validate_registry_manifest(registry_manifest)
         assert "path =" not in registry_manifest
@@ -333,6 +335,7 @@ def run_self_tests() -> None:
                 native_expected_path = str(root.parent / "rs-operation")
                 assert dependency_path == native_expected_path
                 assert patch_path == native_expected_path
+                assert generated["patch"]["crates-io"]["qubit-datatype"]["path"] == str(root.parent / "rs-datatype")
         for invalid_registry_manifest in (
             registry_manifest.replace('qubit-magika = "0.18"', 'qubit-magika = { version = "0.18", path = "../rs-magika" }'),
             registry_manifest + "\n[patch.crates-io]\nqubit-magika = { path = \"../rs-magika\" }\n",
