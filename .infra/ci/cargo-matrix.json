@@ -26,14 +26,6 @@
       "binTargets": ["magika-dynamic-loader-fixture"],
       "defaultFeatures": false,
       "os": ["linux"]
-    },
-    {
-      "name": "dynamic-loader-behavior",
-      "commands": ["test"],
-      "manifestPath": "tests/fixtures/dynamic_loader/Cargo.toml",
-      "testTargets": ["dynamic_loader_tests"],
-      "defaultFeatures": false,
-      "os": ["linux"]
     }
   ]
 }

@@ -123,6 +123,8 @@ jobs:
           unzip -q "$wheel" -d "$RUNNER_TEMP/onnxruntime"
           echo "ORT_LIBRARY_PATH=$RUNNER_TEMP/onnxruntime/onnxruntime/capi/libonnxruntime.so.1.24.2" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/onnxruntime/onnxruntime/capi:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - name: Test dynamic loader behavior
+        run: cargo +1.94.0 test --locked --manifest-path tests/fixtures/dynamic_loader/Cargo.toml --no-default-features --test dynamic_loader_tests
       - name: Check dynamic feature selection
         run: |
           set -euo pipefail
@@ -135,6 +137,7 @@ jobs:
             --expect-source "qubit-magika=$PWD/Cargo.toml"
             --expect-source "qubit-fs=$PWD/../rs-fs/Cargo.toml"
             --expect-source "qubit-mime=$PWD/../rs-mime/Cargo.toml"
+            --expect-source "qubit-datatype=$PWD/../rs-datatype/Cargo.toml"
             --expect-source "qubit-local-files=$PWD/../rs-local-files/Cargo.toml"
             --expect-source "qubit-operation=$PWD/../rs-operation/Cargo.toml"
           )

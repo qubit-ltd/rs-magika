@@ -10,6 +10,5 @@ use magika_dynamic_loader_fixture::verify_dynamic_loader_behavior;
 
 #[test]
 fn test_dynamic_loader_detects_content_and_stops_worker() {
-    verify_dynamic_loader_behavior()
-        .expect("dynamic loader should detect content and stop the inference worker");
+    verify_dynamic_loader_behavior().expect("dynamic loader should detect content and stop the inference worker");
 }
