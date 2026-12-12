@@ -1,0 +1,11 @@
+# relative git root	repository URL	fixed commit SHA
+../rs-fs	https://github.com/qubit-ltd/rs-fs.git	0bb0b92814872c52a80828276b41bda29cf59ee0
+../rs-fs-local	https://github.com/qubit-ltd/rs-fs-local.git	eac451c8386df1e922f36dae52121495dfa5d84a
+../rs-fs-testkit	https://github.com/qubit-ltd/rs-fs-testkit.git	d3be3256fcd051ddb1aae0fcb92302408057cee9
+../rs-mime	https://github.com/qubit-ltd/rs-mime.git	4a1f164ea6f695946b62362a7109daace3edbaa3
+../rs-operation	https://github.com/qubit-ltd/rs-operation.git	fe33cdf17a551493f6fb69fe576e25bc4c25e0dd
+../rs-fs-registry	https://github.com/qubit-ltd/rs-fs-registry.git	bd57f5b4ee1661df4095e59669309745f683c3fa
+../rs-local-files	https://github.com/qubit-ltd/rs-local-files.git	187d931f3c5dc97273551867833abf4cb1f206bc
+../rs-config	https://github.com/qubit-ltd/rs-config.git	51456dc3865e04331c027c9fbb891c8c2f935adb
+../rs-value	https://github.com/qubit-ltd/rs-value.git	00fa7c6564d83c6480cecf886c1054c2fb5d4470
+../rs-datatype	https://github.com/qubit-ltd/rs-datatype.git	2cd6dd76cf9ff5942edb48e0704085dda1c0cd98

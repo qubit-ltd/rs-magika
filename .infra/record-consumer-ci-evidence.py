@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEPENDENCY_TABLE = PROJECT_ROOT / ".infra/ci/local-path-dependencies.tsv"
+DEPENDENCY_TABLE = PROJECT_ROOT / ".infra/ci/pinned-source-dependencies.tsv"
 EXPECTED_DEPENDENCY_ROW_COUNT = 10
 
 

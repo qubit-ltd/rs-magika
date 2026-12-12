@@ -30,7 +30,7 @@ qubit-spi = "0.14"
 qubit-operation = "0.3.2"
 ```
 
-上面的应用清单保留示例所需的直接依赖。`qubit-local-files ^0.6` 是 `qubit-mime` 引入的生产依赖，应用无需直接声明它。截至 2026-11-25，crates.io 最新非 yanked 版本为 `qubit-magika` 0.16.0、`qubit-mime` 0.21.1、`qubit-fs` 0.3.3、`qubit-operation` 0.3.1 和 `qubit-local-files` 0.5.4。所需的 Magika 0.18、MIME 0.22、FS 0.4 和 Operation 0.3.2 尚未发布，因此 `--registry-only` 无法解析此应用。请使用[依赖表](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv)中的固定同级源码 checkout，并从仓库根运行 `python3 .infra/check-readme-examples.py`。checker 默认只用 default features 编译提取出的中英文程序；增加 `--run-example` 后，才会分别用 default 和 `inventory` 运行这两份程序。锁定的 `readme_consumer` fixture 是隔离动态加载应用，Magika 关闭了默认 features，因此它的依赖图不同于本仓库根清单启用 bundled runtime 的默认图。dynamic-loader CI 按 host 过滤 feature 图 metadata，先检查 `dynamic_loader` 的 feature 图，再编译其普通二进制，以验证常规应用依赖能否编译 `ort::init_from`；随后检查 `readme_consumer` 在 default、`inventory` 下的 feature 图，以及针对其他平台依赖的负例，再编译 default 配置，最后用两种配置运行该 fixture 并隔离加载 ONNX Runtime。
+上面的应用清单保留示例所需的直接依赖。`qubit-local-files ^0.6` 是 `qubit-mime` 引入的生产依赖，应用无需直接声明它。截至 2026-11-25，crates.io 最新非 yanked 版本为 `qubit-magika` 0.16.0、`qubit-mime` 0.21.1、`qubit-fs` 0.3.3、`qubit-operation` 0.3.1 和 `qubit-local-files` 0.5.4。所需的 Magika 0.18、MIME 0.22、FS 0.4 和 Operation 0.3.2 尚未发布，因此 `--registry-only` 无法解析此应用。请使用[依赖表](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)中的固定同级源码 checkout，并从仓库根运行 `python3 .infra/check-readme-examples.py`。checker 默认只用 default features 编译提取出的中英文程序；增加 `--run-example` 后，才会分别用 default 和 `inventory` 运行这两份程序。锁定的 `readme_consumer` fixture 是隔离动态加载应用，Magika 关闭了默认 features，因此它的依赖图不同于本仓库根清单启用 bundled runtime 的默认图。dynamic-loader CI 按 host 过滤 feature 图 metadata，先检查 `dynamic_loader` 的 feature 图，再编译其普通二进制，以验证常规应用依赖能否编译 `ort::init_from`；随后检查 `readme_consumer` 在 default、`inventory` 下的 feature 图，以及针对其他平台依赖的负例，再编译 default 配置，最后用两种配置运行该 fixture 并隔离加载 ONNX Runtime。
 
 ## 快速开始
 
@@ -149,7 +149,7 @@ worker 进展；同步取消通知或 panic 载荷析构可能使整次调用超
 `use qubit_magika as _;` 引用 crate，避免链接器移除提交项。
 
 在源码仓库中准备缺少的本地依赖 checkout 时，请使用
-[准备脚本](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/prepare-local-path-dependencies.sh)。
+[准备脚本](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/lib/prepare-local-path-dependencies.sh)。
 只读校验请从仓库根运行 [`check-locked-local-path-dependencies.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/lib/check-locked-local-path-dependencies.sh)
 （`.infra/lib/check-locked-local-path-dependencies.sh`）。该命令检查每个兄弟 checkout 的固定提交和干净工作区，
 缺失、提交不符或工作区有改动时会报错但不会修复；行为与 [CI 的固定依赖检查](https://github.com/qubit-ltd/rs-magika/blob/main/.github/workflows/ci.yml)一致。
@@ -158,7 +158,7 @@ worker 进展；同步取消通知或 panic 载荷析构可能使整次调用超
 工具优先使用 GNU `mv -Tn`（某些系统上命令名为 `gmv`）；在 Darwin 上找不到支持 `-T` 的 `mv` 或 `gmv` 时，
 默认调用系统 `python3` 的 `renamex_np`。可通过 `RS_INFRA_PYTHON` 指定 Python 解释器；其他平台仍需 GNU `mv -Tn` 或 `gmv`。
 复用已存在的合法 worktree 和严格只读校验不需要发布工具。准备脚本会拒绝覆盖已占用的非 Git 路径。Cargo 包不
-包含 `.infra`，因此脚本和[固定提交列表](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv)
+包含 `.infra`，因此脚本和[固定提交列表](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)
 链接到源码仓库。准备好兄弟目录后，请从源码仓库根目录运行以下命令，检查各 manifest 的锁定依赖：
 
 ```bash
@@ -261,12 +261,12 @@ Provider 原生异步 I/O 由 operation body 等待。session 和旧范围读取
 - [中文用户手册](doc/user_guide.zh_CN.md)
 - [API 文档](https://docs.rs/qubit-magika)
 - [English README](README.md)
-- [固定的本地依赖提交](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv)
+- [固定的本地依赖提交](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)
 
 ## 测试
 
 构建和测试本源码 checkout 还需要固定的同级 `../rs-fs-local` checkout，提供
-`qubit-fs-local ^0.12`；路径见[固定依赖表](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv)。
+`qubit-fs-local ^0.12`；路径见[固定依赖表](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)。
 
 ```bash
 # 使用默认 feature 集运行测试
@@ -276,7 +276,7 @@ cargo test
 cargo test --all-features
 
 # 运行项目检查（仅源码仓库提供）
-./.infra/bin/project-ci-check.sh
+./.infra/bin/ci-check.sh
 
 # 检查代码覆盖率
 ./.infra/bin/coverage.sh
@@ -295,7 +295,7 @@ Copyright (c) 2025 - 2026. Haixing Hu. All rights reserved.
 
 欢迎贡献。请遵循 Rust API 指南，及时更新公共 API 文档与测试，并在提交 Pull Request 前运行源码仓库中的
 [`align-ci.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/align-ci.sh) 格式化代码，
-再运行 [`project-ci-check.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/project-ci-check.sh)。
+再运行 [`ci-check.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/ci-check.sh)。
 
 ## 作者
 

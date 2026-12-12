@@ -33,7 +33,7 @@ qubit-spi = "0.14"
 qubit-operation = "0.3.2"
 ```
 
-The application manifest above keeps the direct dependencies used by the examples. `qubit-local-files ^0.6` is brought in as a production dependency by `qubit-mime`; applications do not need to list it directly. As of 2026-11-25, the latest non-yanked crates.io versions are `qubit-magika` 0.16.0, `qubit-mime` 0.21.1, `qubit-fs` 0.3.3, `qubit-operation` 0.3.1, and `qubit-local-files` 0.5.4. The required Magika 0.18, MIME 0.22, FS 0.4, and Operation 0.3.2 releases are not yet available, so `--registry-only` cannot resolve this application. Use the fixed sibling source checkouts in [the dependency table](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv) and run `python3 .infra/check-readme-examples.py` from the repository root. The checker compiles the extracted English and Chinese consumers with default features; `--run-example` additionally runs both consumers with default and `inventory` features. The locked `readme_consumer` fixture is an isolated dynamic-loading application with Magika default features disabled, so its graph differs from this root manifest's bundled default. Dynamic-loader CI filters feature-graph metadata for the host, checks the `dynamic_loader` graph, and compiles its ordinary binary to verify that normal application dependencies can build `ort::init_from`. It then checks `readme_consumer` with default and `inventory` features, verifies a negative dependency graph for another platform, compiles the default consumer, and runs both configurations with isolated ONNX Runtime loading.
+The application manifest above keeps the direct dependencies used by the examples. `qubit-local-files ^0.6` is brought in as a production dependency by `qubit-mime`; applications do not need to list it directly. As of 2026-11-25, the latest non-yanked crates.io versions are `qubit-magika` 0.16.0, `qubit-mime` 0.21.1, `qubit-fs` 0.3.3, `qubit-operation` 0.3.1, and `qubit-local-files` 0.5.4. The required Magika 0.18, MIME 0.22, FS 0.4, and Operation 0.3.2 releases are not yet available, so `--registry-only` cannot resolve this application. Use the fixed sibling source checkouts in [the dependency table](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv) and run `python3 .infra/check-readme-examples.py` from the repository root. The checker compiles the extracted English and Chinese consumers with default features; `--run-example` additionally runs both consumers with default and `inventory` features. The locked `readme_consumer` fixture is an isolated dynamic-loading application with Magika default features disabled, so its graph differs from this root manifest's bundled default. Dynamic-loader CI filters feature-graph metadata for the host, checks the `dynamic_loader` graph, and compiles its ordinary binary to verify that normal application dependencies can build `ort::init_from`. It then checks `readme_consumer` with default and `inventory` features, verifies a negative dependency graph for another platform, compiles the default consumer, and runs both configurations with isolated ONNX Runtime loading.
 
 ## Quick Start
 
@@ -175,7 +175,7 @@ example above. Registering the same provider name twice is an error. Include
 submission.
 
 To prepare missing local dependency checkouts in a source repository, use the
-[preparation script](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/prepare-local-path-dependencies.sh).
+[preparation script](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/lib/prepare-local-path-dependencies.sh).
 From the repository root, use the read-only validation command
 [`check-locked-local-path-dependencies.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/lib/check-locked-local-path-dependencies.sh)
 (`.infra/lib/check-locked-local-path-dependencies.sh`).
@@ -192,7 +192,7 @@ is available, it uses Python 3's `renamex_np` (default executable `python3`;
 override it with `RS_INFRA_PYTHON`). Other platforms require GNU `mv -Tn` or
 `gmv` to publish a missing checkout. Reusing an existing valid worktree and strict
 read-only validation do not require a publisher. The package does not
-ship `.infra`, so its script and [pinned revision list](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv)
+ship `.infra`, so its script and [pinned revision list](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)
 are linked from the source repository. After preparing the sibling layout, run these commands from the source
 repository root to verify the locked manifests:
 
@@ -336,13 +336,13 @@ observation; use managed APIs when scope tracking is required.
 - [中文用户手册](doc/user_guide.zh_CN.md)
 - [API documentation](https://docs.rs/qubit-magika)
 - [中文 README](README.zh_CN.md)
-- [Locked local dependency revisions](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv)
+- [Locked local dependency revisions](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)
 
 ## Testing
 
 Building and testing this source checkout also requires the pinned sibling
 `../rs-fs-local` checkout, which provides `qubit-fs-local ^0.12`, listed in the
-[fixed dependency table](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/local-path-dependencies.tsv).
+[fixed dependency table](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv).
 
 ```bash
 # Run tests with the default feature set
@@ -352,7 +352,7 @@ cargo test
 cargo test --all-features
 
 # Project checks (available in the source repository)
-./.infra/bin/project-ci-check.sh
+./.infra/bin/ci-check.sh
 
 # Check code coverage
 ./.infra/bin/coverage.sh
@@ -373,7 +373,7 @@ full license text.
 Contributions are welcome. Please follow the Rust API guidelines, keep public
 API documentation and tests current, and run the source repository's
 [`align-ci.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/align-ci.sh)
-to format code and [`project-ci-check.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/project-ci-check.sh)
+to format code and [`ci-check.sh`](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/bin/ci-check.sh)
 before submitting a pull request.
 
 ## Author

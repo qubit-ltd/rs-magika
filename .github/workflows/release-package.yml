@@ -19,6 +19,6 @@ jobs:
         with:
           toolchain: 1.94.0
       - name: Prepare local path dependencies
-        run: ./.infra/bin/prepare-local-path-dependencies.sh
+        run: ./.infra/lib/prepare-local-path-dependencies.sh
       - name: Verify release package archive
         run: ./.infra/bin/infra-tool.sh rs-infra-verify --project "$GITHUB_WORKSPACE" run --suite package

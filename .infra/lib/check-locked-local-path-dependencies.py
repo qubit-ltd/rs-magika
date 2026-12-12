@@ -30,7 +30,7 @@ def main() -> int:
     project_root = Path(
         os.environ.get("RS_INFRA_PROJECT_ROOT", Path(__file__).resolve().parents[2])
     ).resolve()
-    config = project_root / ".infra/ci/local-path-dependencies.tsv"
+    config = project_root / ".infra/ci/pinned-source-dependencies.tsv"
     try:
         lines = config.read_text(encoding="utf-8").splitlines()
     except OSError as error:

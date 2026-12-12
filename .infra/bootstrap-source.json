@@ -1,7 +1,7 @@
 {
   "config_sources": {
     "rs-infra-ci": "sha256:2cc68b5ab050769382d7e9af468cb60b2261fb8e387d0ced9974c8d068964271",
-    "rs-infra-dependency": "sha256:fac0cef3bfd3e6184dcc7284d6097bc0a8acdbe0269576b5b1a38eb58f61fd87",
+    "rs-infra-dependency": "sha256:f3fb18133b20e07de228b7921592bf87e4164313a43aaea118df435d43b94149",
     "rs-infra-style": "sha256:f5ebba934dfcd04bb4b7a3847f27b8a73dcab28afbfe7cb2a9c2e884ebc4564c",
     "rs-infra-tools": "sha256:b52fdcc1a8382533f3f5f56d0f458fca1e30baa853f6acb394d913ec32972166"
   },
@@ -16,11 +16,11 @@
     },
     ".infra/bin/cargo-update.sh": {
       "executable": true,
-      "sha256": "b85eb162fa0116f83528cdb64148520cd7a2a686af88726eb656fbe18f8a4690"
+      "sha256": "682dd22fa657e0e4a7bfdc573c7d12ea6dff09a5ccb77fa6aa6b43771259df9b"
     },
     ".infra/bin/ci-check.sh": {
       "executable": true,
-      "sha256": "c308224aa9e6eb8050dc529d887ad549d6267c032551539ce31a55fdefd4d3bf"
+      "sha256": "eaae01d91210ef0a66f64c708ca3e2f40e7168b90794ed64250803a21afc6164"
     },
     ".infra/bin/coverage.sh": {
       "executable": true,
@@ -38,9 +38,9 @@
       "executable": true,
       "sha256": "d7a5d93c2bbda5405323d99391a34e45b49d8821d8808af3c4a25b8cfc79ff77"
     },
-    ".infra/bin/project-ci-check.sh": {
+    ".infra/bin/rust-style-review.sh": {
       "executable": true,
-      "sha256": "60643a95b295ec0c49b2bf74ea11bc8be55908adaee5d1655cd3124b325cd686"
+      "sha256": "2c1edb2b164286560e5cc6bc67ebffab94d8baba6f26ff99bfcac1f044e0b8a4"
     },
     ".infra/bin/style-analyze.sh": {
       "executable": true,
@@ -56,11 +56,11 @@
     },
     ".infra/bootstrap-check.py": {
       "executable": true,
-      "sha256": "3a7100044b18e00b2d92835c2a874fede98f0c1d909893f1959b2ff9ff0347a9"
+      "sha256": "b36f0e6731ac15ad6fa25f6cc8141f7e5fbd90254cba304339859ba4155bbaa9"
     },
     ".infra/bootstrap.sh": {
       "executable": true,
-      "sha256": "ddfb2d8163468408d9aa5411cb17d9f390fb21c25cec9d7dfc52ada3c3bd9c39"
+      "sha256": "5d877a00aac5ea63a2ef24b5efacd407da47cc542ea8cfb1be11fd9109568c06"
     },
     ".infra/dependency/policy.toml": {
       "executable": false,
@@ -90,9 +90,29 @@
       "executable": false,
       "sha256": "73667620dcced6577b18f927632b183b5b79764921009c55eaa080f1f15ae49a"
     },
+    ".infra/dependency/policy/baselines/v2026.11.17.txt": {
+      "executable": false,
+      "sha256": "bae513fbf1530a89ce42facb3362a2a9aa300c378b4a5bab5f5866d4f2461ac6"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.29.txt": {
+      "executable": false,
+      "sha256": "4c469e5f4086ff4c27c845cae9316b214a7f4de0fd29bd5154b6c3d7126cf138"
+    },
+    ".infra/dependency/policy/baselines/v2026.11.30.txt": {
+      "executable": false,
+      "sha256": "cce1b090484338276f72a9ea7e372022c533ecdc9cc1f1ecd3ca34a2a8132857"
+    },
+    ".infra/dependency/policy/baselines/v2026.12.01.txt": {
+      "executable": false,
+      "sha256": "ea71008a199315f4cb5a3bcc6d48adb737fe396c9dee2abc97436e0e586746f6"
+    },
     ".infra/dependency/policy/current.toml": {
       "executable": false,
-      "sha256": "10534ca10b6fe80ddf04366a2442de9aa0464a7c8843d4159a0960c1a925a5e6"
+      "sha256": "f5e83d591d01c513ea201b5724a40826acbde6793b881cd83822a0e80b869e30"
+    },
+    ".infra/lib/rs_infra_style_bootstrap.py": {
+      "executable": false,
+      "sha256": "ed4176b92e3e81af04806a2e818784904b5d8921a3242ff19c524c96e865986a"
     },
     ".infra/lib/style_analyze.py": {
       "executable": true,
@@ -112,11 +132,11 @@
     },
     "update-infra.sh": {
       "executable": true,
-      "sha256": "e32ec3e600a5095ed7a95e5f6d0c30abf1d9f5b0647952fe43d2c60c1c92ad4a"
+      "sha256": "a7160a147ff272b32b7c80dc2d613783ec1b18cb78f0c81406212ff9d993f2c6"
     }
   },
-  "package_sha256": "6a9f778f3d265d290e6f525ced060eb83a58981e982ccdcf9c6e7d4de2041fac",
+  "package_sha256": "2d541144be0d94e8c19d12c9e9a565b31f384122db87baa9e979f329dbe67db1",
   "schema": 1,
   "source_repository": "https://github.com/qubit-ltd/rs-infra-tools.git",
-  "source_revision": "1a763ea16495e34939a4d222999719c993995b9f"
+  "source_revision": "cdc279822c3c6fee3bedaf406dda4f380863d528"
 }

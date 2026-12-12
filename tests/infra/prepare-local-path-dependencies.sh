@@ -25,7 +25,7 @@ git -C "$dependency" -c user.name=fixture -c user.email=fixture@example.invalid 
     commit --allow-empty -qm fixture
 revision=$(git -C "$dependency" rev-parse HEAD)
 printf '../dependency\tfixture://dependency\t%s\n' "$revision" \
-    > "$project/.infra/ci/local-path-dependencies.tsv"
+    > "$project/.infra/ci/pinned-source-dependencies.tsv"
 printf 'debug sentinel\n' > "$project/target/debug/sentinel"
 printf 'release sentinel\n' > "$project/target/release/sentinel"
 printf 'coverage sentinel\n' > "$project/coverage/sentinel"
@@ -139,7 +139,7 @@ grep -F 'dirty at ' "$temporary_root/dirty.log" >/dev/null
 rm "$dependency/untracked"
 
 printf '../dependency\tfixture://dependency\t%s\n' \
-    0000000000000000000000000000000000000000 > "$project/.infra/ci/local-path-dependencies.tsv"
+    0000000000000000000000000000000000000000 > "$project/.infra/ci/pinned-source-dependencies.tsv"
 if PATH="$bin:$PATH" "$repo_root/.infra/lib/check-locked-local-path-dependencies.sh" \
     > "$temporary_root/mismatch.log" 2>&1; then
     echo 'expected strict check to reject a mismatched HEAD' >&2
@@ -147,7 +147,7 @@ if PATH="$bin:$PATH" "$repo_root/.infra/lib/check-locked-local-path-dependencies
 fi
 grep -F 'HEAD mismatch' "$temporary_root/mismatch.log" >/dev/null
 
-printf '../missing\tfixture://missing\t%s\n' "$revision" > "$project/.infra/ci/local-path-dependencies.tsv"
+printf '../missing\tfixture://missing\t%s\n' "$revision" > "$project/.infra/ci/pinned-source-dependencies.tsv"
 if PATH="$bin:$PATH" "$repo_root/.infra/lib/check-locked-local-path-dependencies.sh" \
     > "$temporary_root/missing.log" 2>&1; then
     echo 'expected strict check to reject a missing checkout' >&2
@@ -156,7 +156,7 @@ fi
 grep -F 'is missing' "$temporary_root/missing.log" >/dev/null
 
 printf '../dependency\tfixture://dependency\t%s\n' "$revision" \
-    > "$project/.infra/ci/local-path-dependencies.tsv"
+    > "$project/.infra/ci/pinned-source-dependencies.tsv"
 if GIT_FAIL_STATUS=true PATH="$bin:$PATH" \
     "$repo_root/.infra/lib/check-locked-local-path-dependencies.sh" \
     > "$temporary_root/git-failure.log" 2>&1; then
@@ -175,8 +175,8 @@ test -z "$(git -C "$dependency" status --porcelain)"
 grep -E -n '^[[:space:]]+run: \.infra/lib/check-locked-local-path-dependencies\.sh$' \
     "$repo_root/.github/workflows/ci.yml" >/dev/null
 
-# Exercise ordinary preparation against the shared implementation with a fake Git
-# transport. The helper stages and publishes a synthetic checkout without cloning.
+# Exercise project preparation against the shared implementation with a fake
+# Git transport. A Cargo manifest must not switch preparation to branch heads.
 shared_root=${RS_INFRA_TEST_SHARED_ROOT:-${RS_INFRA_SHARED_ROOT:-}}
 [[ -n "$shared_root" ]] || {
     echo 'error: set RS_INFRA_TEST_SHARED_ROOT or RS_INFRA_SHARED_ROOT' >&2
@@ -185,9 +185,10 @@ shared_root=${RS_INFRA_TEST_SHARED_ROOT:-${RS_INFRA_SHARED_ROOT:-}}
 normal_project="$temporary_root/normal-project"
 prep_bin="$temporary_root/prep-bin"
 mkdir -p "$normal_project/.infra/ci" "$prep_bin"
+printf '[workspace]\n' > "$normal_project/Cargo.toml"
 prep_revision=0123456789abcdef0123456789abcdef01234567
 printf '../prepared\tfixture://prepared\t%s\n' "$prep_revision" \
-    > "$normal_project/.infra/ci/local-path-dependencies.tsv"
+    > "$normal_project/.infra/ci/pinned-source-dependencies.tsv"
 cat > "$prep_bin/git" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -228,12 +229,13 @@ chmod +x "$prep_bin/git"
 export PREP_GIT_LOG="$temporary_root/prep-git-calls.log"
 export MOCK_GIT_HEAD="$prep_revision"
 export MOCK_FETCH_FAIL_ONCE="$temporary_root/fetch-failed-once"
-export NORMAL_PROJECT="$normal_project"
+export RS_INFRA_PROJECT_ROOT="$normal_project"
+export RS_INFRA_SHARED_ROOT="$shared_root"
+export RS_INFRA_TOOLS_BIN="$(type -P true)"
 export PREPARED_TARGET="$temporary_root/prepared"
 export CHECK_PREPARED_ABSENT=true
-RS_INFRA_PROJECT_ROOT="$normal_project" RS_INFRA_SHARED_ROOT="$shared_root" \
-    RS_INFRA_NETWORK_MAX_ATTEMPTS=2 RS_INFRA_NETWORK_RETRY_DELAY_SECONDS=0 \
-    PATH="$prep_bin:$PATH" "$shared_root/.infra/lib/prepare-local-path-dependencies.sh" \
+RS_INFRA_NETWORK_MAX_ATTEMPTS=2 RS_INFRA_NETWORK_RETRY_DELAY_SECONDS=0 \
+    PATH="$prep_bin:$PATH" "$repo_root/.infra/lib/prepare-local-path-dependencies.sh" \
     > "$temporary_root/prepare.log" 2>&1
 grep -F 'simulated fetch failure' "$temporary_root/prepare.log" >/dev/null
 export CHECK_PREPARED_ABSENT=false
@@ -244,11 +246,10 @@ test -z "$(find "$temporary_root" -maxdepth 1 -name '.prepared.prepare.*' -print
 test ! -e "$temporary_root/.prepared.prepare-publish.lock"
 
 printf '../occupied\tfixture://occupied\t%s\n' "$prep_revision" \
-    > "$normal_project/.infra/ci/local-path-dependencies.tsv"
+    > "$normal_project/.infra/ci/pinned-source-dependencies.tsv"
 mkdir "$temporary_root/occupied"
 printf 'preserve me\n' > "$temporary_root/occupied/marker"
-if RS_INFRA_PROJECT_ROOT="$normal_project" RS_INFRA_SHARED_ROOT="$shared_root" \
-    PATH="$prep_bin:$PATH" "$shared_root/.infra/lib/prepare-local-path-dependencies.sh" \
+if PATH="$prep_bin:$PATH" "$repo_root/.infra/lib/prepare-local-path-dependencies.sh" \
     > "$temporary_root/occupied.log" 2>&1; then
     echo 'expected ordinary preparation to preserve and reject an occupied path' >&2
     exit 1
@@ -258,10 +259,9 @@ grep -F "refusing to replace existing dependency path '../occupied'" \
 test "$(cat "$temporary_root/occupied/marker")" = 'preserve me'
 
 printf '../concurrent\tfixture://concurrent\t%s\n' "$prep_revision" \
-    > "$normal_project/.infra/ci/local-path-dependencies.tsv"
+    > "$normal_project/.infra/ci/pinned-source-dependencies.tsv"
 mkdir "$temporary_root/.concurrent.prepare-publish.lock"
-if RS_INFRA_PROJECT_ROOT="$normal_project" RS_INFRA_SHARED_ROOT="$shared_root" \
-    PATH="$prep_bin:$PATH" "$shared_root/.infra/lib/prepare-local-path-dependencies.sh" \
+if PATH="$prep_bin:$PATH" "$repo_root/.infra/lib/prepare-local-path-dependencies.sh" \
     > "$temporary_root/concurrent.log" 2>&1; then
     echo 'expected ordinary preparation to reject an active publisher lock' >&2
     exit 1
@@ -270,4 +270,5 @@ grep -F "another dependency preparation is publishing '../concurrent'" \
     "$temporary_root/concurrent.log" >/dev/null
 test -d "$temporary_root/.concurrent.prepare-publish.lock"
 test -z "$(find "$temporary_root" -maxdepth 1 -name '.concurrent.prepare.*' -print -quit)"
+test -z "$(find "$temporary_root" -maxdepth 1 -name '.magika-pinned-dependencies.*' -print -quit)"
 echo 'strict dependency checks preserved the worktree, index, cache, and build sentinels'
