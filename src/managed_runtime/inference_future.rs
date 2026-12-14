@@ -269,13 +269,13 @@ mod tests {
 
     #[test]
     fn test_future_registers_until_result_is_published() {
-        struct WakeCounter(std::sync::atomic::AtomicUsize);
+        struct WakeCounter(qubit_atomic::Atomic<usize>);
         impl std::task::Wake for WakeCounter {
             fn wake(self: Arc<Self>) {
                 self.wake_by_ref();
             }
             fn wake_by_ref(self: &Arc<Self>) {
-                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = self.0.seq_cst().fetch_add(1);
             }
         }
         let state = Arc::new(TaskState::new(99, None));
@@ -286,14 +286,14 @@ mod tests {
         })
         .join();
         let mut future = Box::pin(InferenceFuture::new(Arc::clone(&state)));
-        let wake_counter = Arc::new(WakeCounter(std::sync::atomic::AtomicUsize::new(0)));
+        let wake_counter = Arc::new(WakeCounter(qubit_atomic::Atomic::new(0)));
         let waker = Waker::from(Arc::clone(&wake_counter));
         let mut context = Context::from_waker(&waker);
 
         assert!(matches!(future.as_mut().poll(&mut context), Poll::Pending));
         state.finish_business(Ok(Some("text/plain".to_owned())), ChildOutcomeKind::Succeeded);
         assert!(
-            wake_counter.0.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+            wake_counter.0.load_seq_cst() >= 1,
             "result publication must wake its registered observer"
         );
         assert!(matches!(
