@@ -11,15 +11,15 @@ use std::io::Read;
 use std::io::Seek;
 use std::io::SeekFrom;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+
+use qubit_atomic::Atomic;
 
 /// A sparse seekable resource which materializes only the requested bytes.
 pub(crate) struct SparseReadSeek {
     length: u64,
     position: u64,
     prefix: Arc<Vec<u8>>,
-    bytes_read: Arc<AtomicUsize>,
+    bytes_read: Arc<Atomic<usize>>,
 }
 
 impl SparseReadSeek {
@@ -29,14 +29,14 @@ impl SparseReadSeek {
             length,
             position: 0,
             prefix: Arc::new(prefix),
-            bytes_read: Arc::new(AtomicUsize::new(0)),
+            bytes_read: Arc::new(Atomic::new(0)),
         }
     }
 
     #[must_use]
     #[inline]
     pub(crate) fn bytes_read(&self) -> usize {
-        self.bytes_read.load(Ordering::Relaxed)
+        self.bytes_read.load_relaxed()
     }
 }
 
@@ -51,7 +51,7 @@ impl Read for SparseReadSeek {
             *byte = self.prefix[absolute % self.prefix.len()];
         }
         self.position += count as u64;
-        self.bytes_read.fetch_add(count, Ordering::Relaxed);
+        self.bytes_read.relaxed().fetch_add(count);
         Ok(count)
     }
 }

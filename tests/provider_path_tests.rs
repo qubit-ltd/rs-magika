@@ -12,14 +12,13 @@ use std::future::Future;
 use std::io::Cursor;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Wake;
 use std::time::Duration;
 use std::time::Instant;
 
+use qubit_atomic::Atomic;
 use qubit_fs::Path;
 use qubit_fs_local::LocalFileSystems;
 use qubit_fs_local::LocalResourcePolicy;
@@ -201,10 +200,10 @@ fn test_provider_executor_polls_managed_and_legacy_routes() {
             drop(poll_threads);
             if read_all {
                 let observations = observations;
-                assert!(observations.stats.load(Ordering::SeqCst) > 0);
-                assert_eq!(1, observations.opens.load(Ordering::SeqCst));
-                assert_eq!(0, observations.random_opens.load(Ordering::SeqCst));
-                assert!(observations.read_bytes.load(Ordering::SeqCst) > 0);
+                assert!(observations.stats.load_seq_cst() > 0);
+                assert_eq!(1, observations.opens.load_seq_cst());
+                assert_eq!(0, observations.random_opens.load_seq_cst());
+                assert!(observations.read_bytes.load_seq_cst() > 0);
                 assert_single_full_read_open(&observations);
                 let snapshots = read_snapshots.lock().unwrap();
                 assert!(!snapshots.is_empty(), "read_all Provider read poll should be observed");
@@ -329,32 +328,32 @@ fn assert_provider_observations_equal(
     managed: &crate::support::ProviderObservations,
 ) {
     assert_eq!(
-        legacy.stats.load(Ordering::SeqCst),
-        managed.stats.load(Ordering::SeqCst)
+        legacy.stats.load_seq_cst(),
+        managed.stats.load_seq_cst()
     );
     assert_eq!(
-        legacy.opens.load(Ordering::SeqCst),
-        managed.opens.load(Ordering::SeqCst)
+        legacy.opens.load_seq_cst(),
+        managed.opens.load_seq_cst()
     );
     assert_eq!(
-        legacy.random_opens.load(Ordering::SeqCst),
-        managed.random_opens.load(Ordering::SeqCst)
+        legacy.random_opens.load_seq_cst(),
+        managed.random_opens.load_seq_cst()
     );
     assert_eq!(
-        legacy.random_reads.load(Ordering::SeqCst),
-        managed.random_reads.load(Ordering::SeqCst)
+        legacy.random_reads.load_seq_cst(),
+        managed.random_reads.load_seq_cst()
     );
     assert_eq!(
         legacy.session_read_lengths.lock().unwrap().as_slice(),
         managed.session_read_lengths.lock().unwrap().as_slice()
     );
     assert_eq!(
-        legacy.session_drops.load(Ordering::SeqCst),
-        managed.session_drops.load(Ordering::SeqCst)
+        legacy.session_drops.load_seq_cst(),
+        managed.session_drops.load_seq_cst()
     );
     assert_eq!(
-        legacy.read_bytes.load(Ordering::SeqCst),
-        managed.read_bytes.load(Ordering::SeqCst)
+        legacy.read_bytes.load_seq_cst(),
+        managed.read_bytes.load_seq_cst()
     );
     let options = |observations: &crate::support::ProviderObservations| {
         observations
@@ -495,16 +494,16 @@ fn test_async_provider_admission_failure_matches_both_entrances_without_io() {
         managed.map_err(|error| format!("{error:?}"))
     );
     assert_provider_observations_equal(&legacy_observations, &managed_observations);
-    assert_eq!(0, legacy_observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(0, legacy_observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, legacy_observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, legacy_observations.random_reads.load(Ordering::SeqCst));
-    assert_eq!(0, legacy_observations.read_bytes.load(Ordering::SeqCst));
-    assert_eq!(0, managed_observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, managed_observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, managed_observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(0, managed_observations.random_reads.load(Ordering::SeqCst));
-    assert_eq!(0, managed_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(0, legacy_observations.random_opens.load_seq_cst());
+    assert_eq!(0, legacy_observations.stats.load_seq_cst());
+    assert_eq!(0, legacy_observations.opens.load_seq_cst());
+    assert_eq!(0, legacy_observations.random_reads.load_seq_cst());
+    assert_eq!(0, legacy_observations.read_bytes.load_seq_cst());
+    assert_eq!(0, managed_observations.stats.load_seq_cst());
+    assert_eq!(0, managed_observations.opens.load_seq_cst());
+    assert_eq!(0, managed_observations.random_opens.load_seq_cst());
+    assert_eq!(0, managed_observations.random_reads.load_seq_cst());
+    assert_eq!(0, managed_observations.read_bytes.load_seq_cst());
 }
 
 fn assert_full_capacity_rejects_second_async_provider_route(first_managed: bool) -> (String, String) {
@@ -633,14 +632,14 @@ fn assert_full_capacity_rejects_second_async_provider_route(first_managed: bool)
     };
     assert_eq!("magika", backend);
     assert_eq!("runtime in-flight byte budget is full", reason);
-    assert_eq!(0, second_observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, second_observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, second_observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(0, second_observations.random_reads.load(Ordering::SeqCst));
-    assert_eq!(0, second_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(0, second_observations.stats.load_seq_cst());
+    assert_eq!(0, second_observations.opens.load_seq_cst());
+    assert_eq!(0, second_observations.random_opens.load_seq_cst());
+    assert_eq!(0, second_observations.random_reads.load_seq_cst());
+    assert_eq!(0, second_observations.read_bytes.load_seq_cst());
     assert!(second_observations.options.lock().unwrap().is_empty());
-    assert_eq!(1, first_observations.random_opens.load(Ordering::SeqCst));
-    assert!(first_observations.random_reads.load(Ordering::SeqCst) > 0);
+    assert_eq!(1, first_observations.random_opens.load_seq_cst());
+    assert!(first_observations.random_reads.load_seq_cst() > 0);
     (backend, reason)
 }
 
@@ -719,11 +718,11 @@ fn test_scope_admission_rejection_performs_no_io() {
             error.contains("operation scope rejected inference"),
             "unexpected error: {error}"
         );
-        assert_eq!(observations.stats.load(Ordering::SeqCst), 0);
-        assert_eq!(observations.opens.load(Ordering::SeqCst), 0);
-        assert_eq!(observations.random_opens.load(Ordering::SeqCst), 0);
-        assert_eq!(observations.random_reads.load(Ordering::SeqCst), 0);
-        assert_eq!(observations.read_bytes.load(Ordering::SeqCst), 0);
+        assert_eq!(observations.stats.load_seq_cst(), 0);
+        assert_eq!(observations.opens.load_seq_cst(), 0);
+        assert_eq!(observations.random_opens.load_seq_cst(), 0);
+        assert_eq!(observations.random_reads.load_seq_cst(), 0);
+        assert_eq!(observations.read_bytes.load_seq_cst(), 0);
         let report = runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(5));
         assert!(report.worker_stopped);
         assert!(
@@ -794,9 +793,9 @@ fn assert_opened_provider_session_drops_before_stop_releases_admission(runtime_s
     let service_report = service.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(5));
     let supervisor_report = supervisor.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(5));
 
-    assert_eq!(1, observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(1, observations.session_drops.load(Ordering::SeqCst));
-    assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(1, observations.random_opens.load_seq_cst());
+    assert_eq!(1, observations.session_drops.load_seq_cst());
+    assert_eq!(0, observations.read_bytes.load_seq_cst());
     assert!(
         observations.session_read_ranges.lock().unwrap().is_empty(),
         "setup stop must happen before any session read is attempted"
@@ -823,11 +822,11 @@ fn assert_opened_provider_session_drops_before_stop_releases_admission(runtime_s
         );
     }
     assert!(
-        observations.session_drop_reserved_bytes.load(Ordering::SeqCst) >= 4096,
+        observations.session_drop_reserved_bytes.load_seq_cst() >= 4096,
         "opened session must drop while byte capacity remains reserved"
     );
     assert!(
-        observations.session_drop_runtime_requests.load(Ordering::SeqCst) > 0,
+        observations.session_drop_runtime_requests.load_seq_cst() > 0,
         "opened session must drop while its runtime request slot remains held"
     );
     assert!(
@@ -1392,11 +1391,11 @@ fn test_managed_provider_session_api_classifies_and_settles_worker() {
                     if requested == body_detector.max_buffer_size() + 1
                         && limit == body_detector.max_buffer_size()
             ));
-            assert_eq!(0, oversized_observations.opens.load(Ordering::SeqCst));
-            assert_eq!(0, oversized_observations.random_opens.load(Ordering::SeqCst));
-            assert_eq!(0, oversized_observations.stats.load(Ordering::SeqCst));
-            assert_eq!(0, oversized_observations.read_bytes.load(Ordering::SeqCst));
-            assert_eq!(0, oversized_observations.random_reads.load(Ordering::SeqCst));
+            assert_eq!(0, oversized_observations.opens.load_seq_cst());
+            assert_eq!(0, oversized_observations.random_opens.load_seq_cst());
+            assert_eq!(0, oversized_observations.stats.load_seq_cst());
+            assert_eq!(0, oversized_observations.read_bytes.load_seq_cst());
+            assert_eq!(0, oversized_observations.random_reads.load_seq_cst());
             let session_result = body_detector
                 .detect_async_provider_path_managed(&scope, &file_system, &path("/managed/python.py"), 4096)
                 .await
@@ -1414,8 +1413,8 @@ fn test_managed_provider_session_api_classifies_and_settles_worker() {
             if session_mime == "text/x-python" && fallback_mime == "text/x-python"
     ));
     assert!(run_ready(handle.wait_settlement()).all_released());
-    assert!(session_observations.random_opens.load(Ordering::SeqCst) > 0);
-    assert!(session_observations.random_reads.load(Ordering::SeqCst) > 0);
+    assert!(session_observations.random_opens.load_seq_cst() > 0);
+    assert!(session_observations.random_reads.load_seq_cst() > 0);
     let report = detector.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(30));
     assert!(report.worker_stopped);
 }
@@ -1446,10 +1445,10 @@ fn test_managed_provider_admission_rejects_cancelled_scope_before_provider_io() 
         0, snapshot.unconfirmed_provider_io,
         "cancel before Provider I/O is confirmed"
     );
-    assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_reads.load(Ordering::SeqCst));
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.random_reads.load_seq_cst());
     let _ = detector.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(30));
 }
 
@@ -1475,10 +1474,10 @@ fn test_managed_provider_admission_rejects_closed_runtime_before_provider_io() {
         })
         .unwrap();
     let _ = run_ready(handle.wait_outcome());
-    assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_reads.load(Ordering::SeqCst));
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.random_reads.load_seq_cst());
 }
 
 #[test]
@@ -1528,10 +1527,10 @@ fn test_managed_provider_admission_rejects_full_capacity_before_provider_io() {
         })
         .unwrap();
     let _ = run_ready(rejected_handle.wait_outcome());
-    assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_reads.load(Ordering::SeqCst));
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.random_reads.load_seq_cst());
     for gate in &gates {
         gate.release();
     }
@@ -1580,12 +1579,12 @@ fn test_cancel_after_unsupported_open_prevents_later_stat_and_fallback_io() {
     );
     assert_eq!(
         0,
-        observations.random_opens.load(Ordering::SeqCst),
+        observations.random_opens.load_seq_cst(),
         "the cancelled random-access open must not publish a completion"
     );
-    assert_eq!(0, observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(0, observations.read_bytes.load_seq_cst());
     gate.release();
     let report = first_settlement.unwrap_or_else(|()| {
         run_until(observer.wait_settlement(), Duration::from_secs(2))
@@ -1634,7 +1633,7 @@ fn test_cancelled_provider_read_preserves_unconfirmed_release() {
     gate.wait_until_wait_dropped(Duration::from_secs(2));
     assert_eq!(
         0,
-        observations.random_reads.load(Ordering::SeqCst),
+        observations.random_reads.load_seq_cst(),
         "the read gate should be Pending before the Provider read starts"
     );
     assert!(
@@ -1733,8 +1732,8 @@ fn test_scope_less_dropped_provider_future_retains_pending_capacity() {
             result.is_err(),
             "{point:?} drop released scope-less admission too early"
         );
-        assert_eq!(0, second_observations.opens.load(Ordering::SeqCst));
-        assert_eq!(0, second_observations.random_opens.load(Ordering::SeqCst));
+        assert_eq!(0, second_observations.opens.load_seq_cst());
+        assert_eq!(0, second_observations.random_opens.load_seq_cst());
         let _ = detector.shutdown_blocking(ShutdownMode::Cancel, Duration::from_millis(20));
     }
 }
@@ -1766,21 +1765,21 @@ fn test_sync_provider_backend_uses_session_range_and_full_read_routes() {
 #[test]
 fn test_wake_driver_waits_for_wake_and_times_out_without_repolling() {
     struct PendingUntilWake {
-        polls: Arc<std::sync::atomic::AtomicUsize>,
+        polls: Arc<Atomic<usize>>,
         waker: Arc<std::sync::Mutex<Option<std::task::Waker>>>,
         registered: Arc<std::sync::Condvar>,
     }
     impl Future for PendingUntilWake {
         type Output = ();
         fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-            self.polls.fetch_add(1, Ordering::SeqCst);
+            self.polls.seq_cst().fetch_add(1);
             *self.waker.lock().unwrap() = Some(cx.waker().clone());
             self.registered.notify_all();
             Poll::Pending
         }
     }
 
-    let polls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let polls = Arc::new(Atomic::new(0));
     let waker_slot = Arc::new(std::sync::Mutex::new(None::<std::task::Waker>));
     let result = run_until(
         PendingUntilWake {
@@ -1791,11 +1790,11 @@ fn test_wake_driver_waits_for_wake_and_times_out_without_repolling() {
         Duration::from_millis(20),
     );
     assert!(result.is_err(), "a Pending future without a wake must time out");
-    assert_eq!(1, polls.load(Ordering::SeqCst), "the driver must not actively repoll");
+    assert_eq!(1, polls.load_seq_cst(), "the driver must not actively repoll");
 
-    let polls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let polls = Arc::new(Atomic::new(0));
     let waker_slot = Arc::new(std::sync::Mutex::new(None::<std::task::Waker>));
-    let released = Arc::new(AtomicBool::new(false));
+    let released = Arc::new(Atomic::new(false));
     let release_flag = Arc::clone(&released);
     let release_waker = Arc::clone(&waker_slot);
     let registered = Arc::new(std::sync::Condvar::new());
@@ -1816,21 +1815,21 @@ fn test_wake_driver_waits_for_wake_and_times_out_without_repolling() {
             );
         }
         let waker = slot.take().unwrap();
-        release_flag.store(true, Ordering::Release);
+        release_flag.store(true);
         waker.wake_by_ref();
         waker.wake_by_ref();
     });
     struct Released {
-        polls: Arc<std::sync::atomic::AtomicUsize>,
-        released: Arc<AtomicBool>,
+        polls: Arc<Atomic<usize>>,
+        released: Arc<Atomic<bool>>,
         slot: Arc<std::sync::Mutex<Option<std::task::Waker>>>,
         registered: Arc<std::sync::Condvar>,
     }
     impl Future for Released {
         type Output = ();
         fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-            self.polls.fetch_add(1, Ordering::SeqCst);
-            if self.released.load(Ordering::Acquire) {
+            self.polls.seq_cst().fetch_add(1);
+            if self.released.load() {
                 Poll::Ready(())
             } else {
                 *self.slot.lock().unwrap() = Some(cx.waker().clone());
@@ -1887,13 +1886,13 @@ fn test_wake_during_poll_is_not_lost_before_park() {
 
 #[test]
 fn test_pending_future_replaces_stale_waker() {
-    struct CountWake(Arc<std::sync::atomic::AtomicUsize>);
+    struct CountWake(Arc<Atomic<usize>>);
     impl Wake for CountWake {
         fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            self.0.seq_cst().fetch_add(1);
         }
         fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            self.0.seq_cst().fetch_add(1);
         }
     }
     struct RegisterWaker(Option<std::task::Waker>);
@@ -1905,16 +1904,16 @@ fn test_pending_future_replaces_stale_waker() {
         }
     }
 
-    let old_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let new_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let old_count = Arc::new(Atomic::new(0));
+    let new_count = Arc::new(Atomic::new(0));
     let old_waker = std::task::Waker::from(Arc::new(CountWake(Arc::clone(&old_count))));
     let new_waker = std::task::Waker::from(Arc::new(CountWake(Arc::clone(&new_count))));
     let mut future = Box::pin(RegisterWaker(None));
     assert!(future.as_mut().poll(&mut Context::from_waker(&old_waker)).is_pending());
     assert!(future.as_mut().poll(&mut Context::from_waker(&new_waker)).is_pending());
     future.0.take().unwrap().wake();
-    assert_eq!(0, old_count.load(Ordering::SeqCst));
-    assert_eq!(1, new_count.load(Ordering::SeqCst));
+    assert_eq!(0, old_count.load_seq_cst());
+    assert_eq!(1, new_count.load_seq_cst());
 }
 
 #[test]
@@ -1955,7 +1954,7 @@ fn test_provider_stat_open_and_read_suspend_until_wake() {
         join_before(releaser, "provider gate releaser", Duration::from_secs(5));
         result.expect("gated provider operation should resume after wake");
         if point == AsyncProviderGatePoint::Read {
-            assert_eq!(1, provider.observations().session_drops.load(Ordering::SeqCst));
+            assert_eq!(1, provider.observations().session_drops.load_seq_cst());
         }
     }
 }
@@ -2062,7 +2061,7 @@ fn test_dropping_pending_provider_read_releases_session() {
     drop(reader);
     assert_eq!(
         1,
-        provider.observations().session_drops.load(Ordering::SeqCst),
+        provider.observations().session_drops.load_seq_cst(),
         "dropping the pending detection must release its session"
     );
 }
@@ -2088,7 +2087,7 @@ fn test_gated_provider_read_error_resumes_after_wake() {
     join_before(releaser, "provider gate releaser", Duration::from_secs(5));
     assert!(result.is_err(), "the provider read error should propagate after wake");
     drop(reader);
-    assert_eq!(1, provider.observations().session_drops.load(Ordering::SeqCst));
+    assert_eq!(1, provider.observations().session_drops.load_seq_cst());
 }
 
 #[test]
@@ -2105,8 +2104,8 @@ fn test_provider_path_sync_range_reads_only_bounded_windows() {
         result.expect("range detection should succeed"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(observations.stats.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert_eq!(observations.opens.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(observations.stats.load_seq_cst(), 1);
+    assert_eq!(observations.opens.load_seq_cst(), 2);
     assert!(
         observations
             .options
@@ -2115,7 +2114,7 @@ fn test_provider_path_sync_range_reads_only_bounded_windows() {
             .iter()
             .all(|options| options.offset().is_some() && options.length().is_some())
     );
-    assert!(observations.read_bytes.load(std::sync::atomic::Ordering::SeqCst) <= 8192);
+    assert!(observations.read_bytes.load_seq_cst() <= 8192);
 }
 
 #[test]
@@ -2132,7 +2131,7 @@ fn test_provider_path_async_range_reads_only_bounded_windows() {
         result.expect("async range detection should succeed"),
         Some("text/x-python".to_owned())
     );
-    assert!(observations.read_bytes.load(std::sync::atomic::Ordering::SeqCst) <= 8192);
+    assert!(observations.read_bytes.load_seq_cst() <= 8192);
 }
 
 #[test]
@@ -2209,7 +2208,7 @@ fn test_provider_path_sync_range_capability_without_length_uses_read_all() {
                 .iter()
                 .all(|options| options.offset().is_none() && options.length().is_none())
         );
-        assert!(observations.read_bytes.load(Ordering::SeqCst) > 0);
+        assert!(observations.read_bytes.load_seq_cst() > 0);
     }
 }
 
@@ -2239,7 +2238,7 @@ fn test_provider_path_async_range_capability_without_length_uses_read_all() {
                 .iter()
                 .all(|options| options.offset().is_none() && options.length().is_none())
         );
-        assert!(observations.read_bytes.load(Ordering::SeqCst) > 0);
+        assert!(observations.read_bytes.load_seq_cst() > 0);
     }
 }
 
@@ -2263,7 +2262,7 @@ fn test_provider_read_all_budget_boundaries_across_entry_points() {
             .expect("read_all at its budget should succeed"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(budget, sync_at_limit_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(budget, sync_at_limit_observations.read_bytes.load_seq_cst());
     assert_single_full_read_open(&sync_at_limit_observations);
 
     let sync_over_limit = ProviderFileSystemSpi::new(PYTHON.to_vec())
@@ -2279,7 +2278,7 @@ fn test_provider_read_all_budget_boundaries_across_entry_points() {
         ),
         Err(MimeError::FileSystem(ref error)) if error.kind() == over_budget_kind
     ));
-    assert_eq!(budget, sync_over_limit_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(budget, sync_over_limit_observations.read_bytes.load_seq_cst());
     assert_single_full_read_open(&sync_over_limit_observations);
 
     let async_at_limit = ProviderFileSystemSpi::new(PYTHON.to_vec())
@@ -2296,7 +2295,7 @@ fn test_provider_read_all_budget_boundaries_across_entry_points() {
         .expect("async read_all at its budget should succeed"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(budget, async_at_limit_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(budget, async_at_limit_observations.read_bytes.load_seq_cst());
     assert_single_full_read_open(&async_at_limit_observations);
 
     let async_over_limit = ProviderFileSystemSpi::new(PYTHON.to_vec())
@@ -2312,7 +2311,7 @@ fn test_provider_read_all_budget_boundaries_across_entry_points() {
         )),
         Err(MimeError::FileSystem(ref error)) if error.kind() == over_budget_kind
     ));
-    assert_eq!(budget, async_over_limit_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(budget, async_over_limit_observations.read_bytes.load_seq_cst());
     assert_single_full_read_open(&async_over_limit_observations);
 
     let managed_at_limit = ProviderFileSystemSpi::new(PYTHON.to_vec())
@@ -2324,7 +2323,7 @@ fn test_provider_read_all_budget_boundaries_across_entry_points() {
             .expect("managed read_all at its budget should succeed"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(budget, managed_at_limit_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(budget, managed_at_limit_observations.read_bytes.load_seq_cst());
     assert_single_full_read_open(&managed_at_limit_observations);
 
     let managed_over_limit = ProviderFileSystemSpi::new(PYTHON.to_vec())
@@ -2341,7 +2340,7 @@ fn test_provider_read_all_budget_boundaries_across_entry_points() {
     ));
     assert_eq!(
         budget,
-        managed_over_limit_observations.read_bytes.load(Ordering::SeqCst)
+        managed_over_limit_observations.read_bytes.load_seq_cst()
     );
     assert_single_full_read_open(&managed_over_limit_observations);
 }
@@ -2371,10 +2370,10 @@ fn test_provider_path_sync_uses_one_random_access_session_without_stat() {
         result.expect("session detection should succeed"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(1, observations.random_opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(1, observations.session_drops.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(1, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(1, observations.session_drops.load_seq_cst());
 }
 
 #[test]
@@ -2391,7 +2390,7 @@ fn test_provider_path_rejects_zero_sized_session_range_limit() {
         )
         .expect_err("sync session must reject a provider that permits no range bytes");
     assert!(matches!(sync_error, MimeError::Io(_)));
-    assert_eq!(0, sync_provider.observations().random_reads.load(Ordering::SeqCst));
+    assert_eq!(0, sync_provider.observations().random_reads.load_seq_cst());
 
     let async_provider = ProviderFileSystemSpi::new(PYTHON.to_vec())
         .with_random_access()
@@ -2404,7 +2403,7 @@ fn test_provider_path_rejects_zero_sized_session_range_limit() {
     ))
     .expect_err("async session must reject a provider that permits no range bytes");
     assert!(matches!(async_error, MimeError::Io(_)));
-    assert_eq!(0, async_provider.observations().random_reads.load(Ordering::SeqCst));
+    assert_eq!(0, async_provider.observations().random_reads.load_seq_cst());
 }
 
 #[test]
@@ -2421,10 +2420,10 @@ fn test_provider_path_async_uses_one_random_access_session_without_stat() {
         result.expect("async session detection should succeed"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(1, observations.random_opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(1, observations.session_drops.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(1, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(1, observations.session_drops.load_seq_cst());
 }
 
 #[test]
@@ -2607,9 +2606,9 @@ fn test_provider_path_unsupported_session_open_falls_back_to_legacy_route() {
         result.expect("unsupported session should use legacy route"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(1, observations.random_opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(1, observations.stats.load(std::sync::atomic::Ordering::SeqCst));
-    assert!(observations.opens.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert_eq!(1, observations.random_opens.load_seq_cst());
+    assert_eq!(1, observations.stats.load_seq_cst());
+    assert!(observations.opens.load_seq_cst() > 0);
 }
 
 #[test]
@@ -2628,9 +2627,9 @@ fn test_provider_path_async_unsupported_session_open_falls_back_to_legacy_route(
         result.expect("unsupported async session should use legacy route"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(1, observations.random_opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(1, observations.stats.load(std::sync::atomic::Ordering::SeqCst));
-    assert!(observations.opens.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert_eq!(1, observations.random_opens.load_seq_cst());
+    assert_eq!(1, observations.stats.load_seq_cst());
+    assert!(observations.opens.load_seq_cst() > 0);
 }
 
 #[test]
@@ -2650,8 +2649,8 @@ fn test_provider_path_non_unsupported_session_open_error_propagates() {
     assert!(
         matches!(error, MimeError::FileSystem(ref error) if error.kind() == qubit_fs::error::FsErrorKind::PermissionDenied)
     );
-    assert_eq!(0, observations.stats.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.opens.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.opens.load_seq_cst());
 }
 
 #[test]
@@ -2670,8 +2669,8 @@ fn test_provider_path_async_non_unsupported_session_open_error_propagates() {
     assert!(
         matches!(error, MimeError::FileSystem(ref error) if error.kind() == qubit_fs::error::FsErrorKind::PermissionDenied)
     );
-    assert_eq!(0, observations.stats.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.opens.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.opens.load_seq_cst());
 }
 
 #[test]
@@ -2689,9 +2688,9 @@ fn test_provider_path_session_read_error_does_not_fall_back_to_path() {
         )
         .expect_err("session read failure should propagate");
     assert!(matches!(error, MimeError::Io { .. }));
-    assert_eq!(1, observations.random_opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.opens.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(1, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.opens.load_seq_cst());
 }
 
 #[test]
@@ -2708,9 +2707,9 @@ fn test_provider_path_async_session_read_error_does_not_fall_back_to_path() {
     ))
     .expect_err("async session read failure should propagate");
     assert!(matches!(error, MimeError::Io(_)));
-    assert_eq!(1, observations.random_opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(0, observations.opens.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(1, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.opens.load_seq_cst());
 }
 
 fn provider_read_error_kind(error: &MimeError) -> qubit_fs::error::FsErrorKind {
@@ -2761,13 +2760,13 @@ fn test_provider_read_error_sources_cover_all_path_entrances() {
                 "async={asynchronous}, session={session}, error={error:?}"
             );
             if session {
-                assert_eq!(1, observations.random_opens.load(Ordering::SeqCst));
+                assert_eq!(1, observations.random_opens.load_seq_cst());
                 assert_eq!(1, observations.session_read_ranges.lock().unwrap().len());
-                assert_eq!(0, observations.stats.load(Ordering::SeqCst));
-                assert_eq!(0, observations.opens.load(Ordering::SeqCst));
+                assert_eq!(0, observations.stats.load_seq_cst());
+                assert_eq!(0, observations.opens.load_seq_cst());
             } else {
-                assert!(observations.opens.load(Ordering::SeqCst) > 0);
-                assert_eq!(1, observations.range_reads.load(Ordering::SeqCst));
+                assert!(observations.opens.load_seq_cst() > 0);
+                assert_eq!(1, observations.range_reads.load_seq_cst());
             }
         }
     }
@@ -2848,7 +2847,7 @@ fn test_provider_path_unknown_length_falls_back_without_stat() {
         result.expect("unknown length fallback should succeed"),
         Some("text/x-python".to_owned())
     );
-    assert_eq!(observations.stats.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(observations.stats.load_seq_cst(), 1);
 }
 
 #[test]
@@ -2865,8 +2864,8 @@ fn test_provider_path_prefer_filename_skips_provider_access() {
         result.expect("filename detection should succeed"),
         Some("application/pdf".to_owned())
     );
-    assert_eq!(observations.stats.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert_eq!(observations.opens.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(observations.stats.load_seq_cst(), 0);
+    assert_eq!(observations.opens.load_seq_cst(), 0);
 }
 
 #[test]
@@ -2951,12 +2950,12 @@ fn test_public_async_read_prefix_yields_after_sixty_four_ready_short_reads() {
     let file_system = provider.async_file_system();
     let prefix_path = path("/prefix-yield.py");
     struct Observer {
-        stop: Arc<AtomicBool>,
+        stop: Arc<Atomic<bool>>,
         events: Arc<std::sync::Mutex<Vec<qubit_fs::read::ReadIoEvent>>>,
     }
     impl qubit_fs::read::ReadIoObserver for Observer {
         fn before_io(&mut self, _phase: qubit_fs::read::ReadIoPhase) -> std::ops::ControlFlow<()> {
-            if self.stop.load(Ordering::SeqCst) {
+            if self.stop.load_seq_cst() {
                 std::ops::ControlFlow::Break(())
             } else {
                 std::ops::ControlFlow::Continue(())
@@ -2967,7 +2966,7 @@ fn test_public_async_read_prefix_yields_after_sixty_four_ready_short_reads() {
             self.events.lock().unwrap().push(event);
         }
     }
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(Atomic::new(false));
     let events = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut observer = Observer {
         stop: Arc::clone(&stop),
@@ -2981,7 +2980,7 @@ fn test_public_async_read_prefix_yields_after_sixty_four_ready_short_reads() {
         matches!(read.as_mut().poll(&mut context), Poll::Pending),
         "read_prefix should cooperatively yield after its read budget"
     );
-    assert_eq!(64, observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(64, observations.read_bytes.load_seq_cst());
     let read_events = events
         .lock()
         .unwrap()
@@ -2997,12 +2996,12 @@ fn test_public_async_read_prefix_yields_after_sixty_four_ready_short_reads() {
         .count();
     assert_eq!(0, read_events, "aggregate yield must not emit provider Pending");
 
-    stop.store(true, Ordering::SeqCst);
+    stop.store_seq_cst(true);
     assert!(matches!(
         read.as_mut().poll(&mut context),
         Poll::Ready(Err(qubit_fs::read::ObservedReadError::Stopped))
     ));
-    assert_eq!(64, observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(64, observations.read_bytes.load_seq_cst());
 
     let gate = AsyncProviderGate::new(AsyncProviderGatePoint::Read);
     let gated_provider = ProviderFileSystemSpi::new(vec![b'y'; 16])
@@ -3012,7 +3011,7 @@ fn test_public_async_read_prefix_yields_after_sixty_four_ready_short_reads() {
     let gated_file_system = gated_provider.async_file_system();
     let gated_events = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut gated_observer = Observer {
-        stop: Arc::new(AtomicBool::new(false)),
+        stop: Arc::new(Atomic::new(false)),
         events: Arc::clone(&gated_events),
     };
     let gated_path = path("/prefix-real-pending.py");
@@ -3026,10 +3025,10 @@ fn test_public_async_read_prefix_yields_after_sixty_four_ready_short_reads() {
             phase: qubit_fs::read::ReadIoPhase::Read
         }
     )));
-    assert_eq!(0, gated_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(0, gated_observations.read_bytes.load_seq_cst());
     gate.release();
     assert!(matches!(gated_read.as_mut().poll(&mut context), Poll::Ready(Ok(_))));
-    assert_eq!(8, gated_observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(8, gated_observations.read_bytes.load_seq_cst());
 }
 
 #[test]
@@ -3069,7 +3068,7 @@ fn test_magika_managed_and_legacy_cancel_at_sixty_fourth_read_completion() {
                 })
                 .unwrap();
             completion_gate.wait_until_entered(Duration::from_secs(5));
-            assert_eq!(64, observations.read_bytes.load(Ordering::SeqCst));
+            assert_eq!(64, observations.read_bytes.load_seq_cst());
             assert_eq!(
                 qubit_operation::StopRequestStatus::Accepted,
                 operation.request_stop(StopReason::UserCancelled)
@@ -3086,7 +3085,7 @@ fn test_magika_managed_and_legacy_cancel_at_sixty_fourth_read_completion() {
             );
             assert_eq!(
                 64,
-                observations.read_bytes.load(Ordering::SeqCst),
+                observations.read_bytes.load_seq_cst(),
                 "cancellation must not start a 65th read"
             );
             completion_gate.release();
@@ -3108,7 +3107,7 @@ fn test_magika_managed_and_legacy_cancel_at_sixty_fourth_read_completion() {
                 ))
             });
             completion_gate.wait_until_entered(Duration::from_secs(5));
-            assert_eq!(64, observations.read_bytes.load(Ordering::SeqCst));
+            assert_eq!(64, observations.read_bytes.load_seq_cst());
             let shutdown_runtime = Arc::clone(&runtime);
             let shutdown = std::thread::spawn(move || {
                 shutdown_runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(5))
@@ -3120,7 +3119,7 @@ fn test_magika_managed_and_legacy_cancel_at_sixty_fourth_read_completion() {
             }
             assert_eq!(
                 64,
-                observations.read_bytes.load(Ordering::SeqCst),
+                observations.read_bytes.load_seq_cst(),
                 "cancellation must not start a 65th read"
             );
             completion_gate.release();
@@ -3136,7 +3135,7 @@ fn test_magika_managed_and_legacy_cancel_at_sixty_fourth_read_completion() {
             );
         }
 
-        assert_eq!(64, observations.read_bytes.load(Ordering::SeqCst));
+        assert_eq!(64, observations.read_bytes.load_seq_cst());
         let snapshot = runtime.snapshot();
         assert_eq!(0, snapshot.unconfirmed_provider_io);
         assert_eq!(0, snapshot.reserved_bytes);
@@ -3184,7 +3183,7 @@ fn test_magika_managed_and_legacy_cancel_before_second_legacy_range() {
                 })
                 .unwrap();
             completion_gate.wait_until_entered(Duration::from_secs(5));
-            assert_eq!(2, observations.read_bytes.load(Ordering::SeqCst));
+            assert_eq!(2, observations.read_bytes.load_seq_cst());
             assert_eq!(
                 qubit_operation::StopRequestStatus::Accepted,
                 operation.request_stop(StopReason::UserCancelled)
@@ -3201,7 +3200,7 @@ fn test_magika_managed_and_legacy_cancel_before_second_legacy_range() {
             );
             assert_eq!(
                 2,
-                observations.read_bytes.load(Ordering::SeqCst),
+                observations.read_bytes.load_seq_cst(),
                 "cancellation must not start a second range"
             );
             assert_eq!(
@@ -3228,7 +3227,7 @@ fn test_magika_managed_and_legacy_cancel_before_second_legacy_range() {
                 ))
             });
             completion_gate.wait_until_entered(Duration::from_secs(5));
-            assert_eq!(2, observations.read_bytes.load(Ordering::SeqCst));
+            assert_eq!(2, observations.read_bytes.load_seq_cst());
             let shutdown_runtime = Arc::clone(&runtime);
             let shutdown = std::thread::spawn(move || {
                 shutdown_runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(5))
@@ -3240,7 +3239,7 @@ fn test_magika_managed_and_legacy_cancel_before_second_legacy_range() {
             }
             assert_eq!(
                 2,
-                observations.read_bytes.load(Ordering::SeqCst),
+                observations.read_bytes.load_seq_cst(),
                 "cancellation must not start a second range"
             );
             assert_eq!(
@@ -3261,7 +3260,7 @@ fn test_magika_managed_and_legacy_cancel_before_second_legacy_range() {
             );
         }
 
-        assert_eq!(2, observations.read_bytes.load(Ordering::SeqCst));
+        assert_eq!(2, observations.read_bytes.load_seq_cst());
         assert_eq!(1, observations.options.lock().unwrap().len());
         assert_eq!(0, runtime.snapshot().unconfirmed_provider_io);
         assert_eq!(0, runtime.snapshot().reserved_bytes);
@@ -3341,9 +3340,9 @@ fn test_runtime_cancel_after_ready_read_blocks_session_retry_and_legacy_read() {
             completion_gate.wait_until_entered(Duration::from_secs(5));
             let provider_bytes = || {
                 if session {
-                    observations.random_reads.load(Ordering::SeqCst)
+                    observations.random_reads.load_seq_cst()
                 } else {
-                    observations.read_bytes.load(Ordering::SeqCst)
+                    observations.read_bytes.load_seq_cst()
                 }
             };
             assert_eq!(1, provider_bytes());
@@ -3601,8 +3600,8 @@ fn assert_runtime_cancel_returns_while_provider_is_pending(
         let snapshot = detector.runtime_snapshot();
         let observed_reads = observations
             .read_bytes
-            .load(Ordering::SeqCst)
-            .saturating_add(observations.random_reads.load(Ordering::SeqCst));
+            .load_seq_cst()
+            .saturating_add(observations.random_reads.load_seq_cst());
         if observed_reads != 0 {
             contract_failures.push(format!(
                 "provider read began while the selected entry boundary was gated; managed={managed}, point={point:?}, session={session}, range={range}, read_bytes={observed_reads}"
@@ -3889,11 +3888,11 @@ fn test_managed_provider_retries_after_parent_resource_capacity_is_released() {
                     rejected.is_err(),
                     "a full parent resource quota must reject the request"
                 );
-                assert_eq!(0, observations.stats.load(Ordering::SeqCst));
-                assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-                assert_eq!(0, observations.random_opens.load(Ordering::SeqCst));
-                assert_eq!(0, observations.random_reads.load(Ordering::SeqCst));
-                assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
+                assert_eq!(0, observations.stats.load_seq_cst());
+                assert_eq!(0, observations.opens.load_seq_cst());
+                assert_eq!(0, observations.random_opens.load_seq_cst());
+                assert_eq!(0, observations.random_reads.load_seq_cst());
+                assert_eq!(0, observations.read_bytes.load_seq_cst());
                 assert!(observations.options.lock().unwrap().is_empty());
                 drop(held_resource);
 
@@ -3905,8 +3904,8 @@ fn test_managed_provider_retries_after_parent_resource_capacity_is_released() {
                 )
                 .await?;
                 assert_eq!(Some("text/x-python".to_owned()), result);
-                assert!(observations.random_opens.load(Ordering::SeqCst) > 0);
-                assert!(observations.random_reads.load(Ordering::SeqCst) > 0);
+                assert!(observations.random_opens.load_seq_cst() > 0);
+                assert!(observations.random_reads.load_seq_cst() > 0);
                 Ok::<_, MimeError>(())
             },
         )
@@ -4178,8 +4177,8 @@ fn test_pending_provider_open_and_stat_retain_resources_across_runtime_shutdown(
             })
             .unwrap();
         gate.wait_until_entered(Duration::from_secs(5));
-        assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
-        assert_eq!(0, observations.random_reads.load(Ordering::SeqCst));
+        assert_eq!(0, observations.read_bytes.load_seq_cst());
+        assert_eq!(0, observations.random_reads.load_seq_cst());
         let observer = operation.observer();
         let shutdown_detector = Arc::clone(&detector);
         let shutdown = std::thread::spawn(move || {
@@ -4285,11 +4284,11 @@ fn test_provider_path_rejects_requested_limit_above_detector_limit() {
         MimeError::BufferLimitExceeded { requested: actual, limit }
             if actual == requested && limit == detector().max_buffer_size()
     ));
-    assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_reads.load(Ordering::SeqCst));
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(0, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.read_bytes.load_seq_cst());
+    assert_eq!(0, observations.random_reads.load_seq_cst());
 }
 
 #[test]
@@ -4309,11 +4308,11 @@ fn test_provider_async_path_rejects_requested_limit_above_detector_limit() {
         MimeError::BufferLimitExceeded { requested: actual, limit }
             if actual == requested && limit == detector().max_buffer_size()
     ));
-    assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.stats.load(Ordering::SeqCst));
-    assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
-    assert_eq!(0, observations.random_reads.load(Ordering::SeqCst));
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(0, observations.random_opens.load_seq_cst());
+    assert_eq!(0, observations.stats.load_seq_cst());
+    assert_eq!(0, observations.read_bytes.load_seq_cst());
+    assert_eq!(0, observations.random_reads.load_seq_cst());
 }
 
 #[test]

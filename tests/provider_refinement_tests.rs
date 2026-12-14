@@ -11,9 +11,8 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
+use qubit_atomic::Atomic;
 use qubit_config::Config;
 use qubit_fs::Path as FsPath;
 use qubit_magika::MagikaMimeDetectorProvider;
@@ -38,23 +37,23 @@ use crate::support::run_ready;
 const SHELL_SCRIPT: &[u8] = b"#!/bin/sh\necho hello\n";
 
 #[derive(Debug)]
-struct CountingClassifier(Arc<AtomicUsize>);
+struct CountingClassifier(Arc<Atomic<usize>>);
 
 impl MediaStreamClassifierBackend for CountingClassifier {
     fn classify_by_local_file(&self, _file: &Path) -> MimeResult<MediaStreamType> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.0.seq_cst().fetch_add(1);
         Ok(MediaStreamType::AudioOnly)
     }
 
     fn classify_by_content(&self, reader: &mut dyn Read) -> MimeResult<MediaStreamType> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.0.seq_cst().fetch_add(1);
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes)?;
         Ok(MediaStreamType::AudioOnly)
     }
 }
 
-fn configured_detector(calls: Arc<AtomicUsize>) -> qubit_magika::MagikaMimeDetector {
+fn configured_detector(calls: Arc<Atomic<usize>>) -> qubit_magika::MagikaMimeDetector {
     let mut raw_config = Config::new();
     raw_config
         .set(CONFIG_MIME_DETECTOR_DEFAULT, "magika")
@@ -88,8 +87,8 @@ fn configured_detector_with_classifier(
 
 #[derive(Debug)]
 struct OverrideClassifier {
-    content_calls: Arc<AtomicUsize>,
-    reader_calls: Arc<AtomicUsize>,
+    content_calls: Arc<Atomic<usize>>,
+    reader_calls: Arc<Atomic<usize>>,
 }
 
 impl MediaStreamClassifier for OverrideClassifier {
@@ -98,19 +97,19 @@ impl MediaStreamClassifier for OverrideClassifier {
     }
 
     fn classify_reader(&self, _reader: &mut dyn Read) -> MimeResult<MediaStreamType> {
-        self.reader_calls.fetch_add(1, Ordering::SeqCst);
+        self.reader_calls.seq_cst().fetch_add(1);
         Ok(MediaStreamType::AudioOnly)
     }
 
     fn classify_content(&self, _content: &[u8]) -> MimeResult<MediaStreamType> {
-        self.content_calls.fetch_add(1, Ordering::SeqCst);
+        self.content_calls.seq_cst().fetch_add(1);
         Ok(MediaStreamType::VideoOnly)
     }
 }
 
 fn assert_provider_path_without_refinement(
     detector: &qubit_magika::MagikaMimeDetector,
-    calls: &AtomicUsize,
+    calls: &Atomic<usize>,
     provider: ProviderFileSystemSpi,
     asynchronous: bool,
     expected: &str,
@@ -131,7 +130,7 @@ fn assert_provider_path_without_refinement(
         Some(expected.to_owned())
     );
     assert_eq!(
-        calls.load(Ordering::SeqCst),
+        calls.load_seq_cst(),
         1,
         "provider path must not call classifier"
     );
@@ -139,7 +138,7 @@ fn assert_provider_path_without_refinement(
 
 #[test]
 fn test_provider_path_routes_do_not_refine_after_full_content_positive_control() {
-    let calls = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::new(Atomic::new(0));
     let detector = configured_detector(Arc::clone(&calls));
 
     assert_eq!(
@@ -148,7 +147,7 @@ fn test_provider_path_routes_do_not_refine_after_full_content_positive_control()
             .expect("complete-content detection should succeed"),
         Some("text/x-shellscript".to_owned())
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "positive control must call classifier");
+    assert_eq!(calls.load_seq_cst(), 1, "positive control must call classifier");
 
     // Random-access session route.
     assert_provider_path_without_refinement(
@@ -219,13 +218,13 @@ fn test_registry_configured_classifier_refines_content() {
         .expect("ambiguous mapping should be configurable");
     let config = MimeConfig::from_config(&raw_config).expect("refinement config should parse");
 
-    let calls = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::new(Atomic::new(0));
     let registry = MimeDetectorRegistry::default();
     registry
         .register(MagikaMimeDetectorProvider::with_media_stream_classifier(Arc::new(
             OverrideClassifier {
                 content_calls: Arc::clone(&calls),
-                reader_calls: Arc::new(AtomicUsize::new(0)),
+                reader_calls: Arc::new(Atomic::new(0)),
             },
         )))
         .expect("configured Magika provider should register");
@@ -243,7 +242,7 @@ fn test_registry_configured_classifier_refines_content() {
             .detect_by_content(SHELL_SCRIPT)
             .expect("registry detector should refine content"),
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "registry path must pass classifier");
+    assert_eq!(calls.load_seq_cst(), 1, "registry path must pass classifier");
 
     // With precise detection disabled, the initial candidate stays at the
     // other shell-script mapping, so a missing classifier cannot pass unnoticed.
@@ -274,7 +273,7 @@ fn test_registry_configured_classifier_refines_content() {
             .detect_by_content(SHELL_SCRIPT)
             .expect("initial candidate detection should succeed"),
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load_seq_cst(), 1);
 }
 
 #[test]
@@ -285,7 +284,7 @@ fn test_local_file_refinement_applies_only_to_regular_files() {
     let same_name_directory = directory.path().join("folder.sh");
     fs::create_dir(&same_name_directory).expect("same-name directory should be created");
 
-    let calls = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::new(Atomic::new(0));
     let detector = configured_detector(Arc::clone(&calls));
     assert!(format!("{detector:?}").contains("RegularFileMediaStreamClassifier"));
 
@@ -296,7 +295,7 @@ fn test_local_file_refinement_applies_only_to_regular_files() {
             .as_deref(),
         Some("text/x-shellscript")
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load_seq_cst(), 1);
     let directory_candidate = detector
         .detect_by_filename(same_name_directory.to_str().expect("path should be UTF-8"))
         .expect("filename detection should succeed")
@@ -308,14 +307,14 @@ fn test_local_file_refinement_applies_only_to_regular_files() {
             .expect("directory filename fallback should return a MIME type"),
         directory_candidate
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load_seq_cst(), 1);
     assert_eq!(
         detector
             .detect_file(&same_name_directory, MimeDetectionPolicy::VerifyContent)
             .expect("directory content verification should succeed without content"),
         None
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load_seq_cst(), 1);
 
     #[cfg(unix)]
     {
@@ -334,14 +333,14 @@ fn test_local_file_refinement_applies_only_to_regular_files() {
                 .expect("symlink filename fallback should return a MIME type"),
             link_candidate
         );
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(calls.load_seq_cst(), 1);
         assert_eq!(
             detector
                 .detect_file(&link, MimeDetectionPolicy::VerifyContent)
                 .expect("symlink content verification should succeed without content"),
             None
         );
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(calls.load_seq_cst(), 1);
     }
 }
 
@@ -364,8 +363,8 @@ fn test_local_file_adapter_preserves_content_and_reader_overrides() {
         )
         .expect("ambiguous mapping should be configurable");
     let mime_config = MimeConfig::from_config(&raw_config).expect("refinement config should parse");
-    let content_calls = Arc::new(AtomicUsize::new(0));
-    let reader_calls = Arc::new(AtomicUsize::new(0));
+    let content_calls = Arc::new(Atomic::new(0));
+    let reader_calls = Arc::new(Atomic::new(0));
     let detector = configured_detector_with_classifier(
         mime_config,
         Arc::new(OverrideClassifier {
@@ -380,8 +379,8 @@ fn test_local_file_adapter_preserves_content_and_reader_overrides() {
             .expect("content detection should succeed"),
         Some("application/x-shellscript".to_owned())
     );
-    assert_eq!(content_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(reader_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(content_calls.load_seq_cst(), 1);
+    assert_eq!(reader_calls.load_seq_cst(), 0);
 
     let mut reader = std::io::Cursor::new(SHELL_SCRIPT);
     assert_eq!(
@@ -390,6 +389,6 @@ fn test_local_file_adapter_preserves_content_and_reader_overrides() {
             .expect("reader detection should succeed"),
         Some("text/x-shellscript".to_owned())
     );
-    assert_eq!(content_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(reader_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(content_calls.load_seq_cst(), 1);
+    assert_eq!(reader_calls.load_seq_cst(), 1);
 }
