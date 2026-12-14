@@ -5,7 +5,7 @@
 ## Purpose and Audience
 
 This guide is for Rust applications that use `qubit-mime` and need Magika to
-classify file content. It covers `qubit-magika` 0.18, which requires Rust 1.94.
+classify file content. It covers `qubit-magika` 0.18, which requires Rust 1.100.1.
 The crate supplies the `MagikaMimeDetector` implementation and an optional
 `MagikaMimeDetectorProvider`; it does not replace `qubit-mime`'s detector
 selection or MIME policy.
@@ -453,7 +453,7 @@ compiles its ordinary binary to verify that normal application dependencies
 can build `ort::init_from`. Run this command from the repository root:
 
 ```bash
-cargo +1.94.0 check --locked --manifest-path tests/fixtures/dynamic_loader/Cargo.toml --bin magika-dynamic-loader-fixture
+cargo +1.100.1 check --locked --manifest-path tests/fixtures/dynamic_loader/Cargo.toml --bin magika-dynamic-loader-fixture
 ```
 
 CI then checks the locked `readme_consumer` graphs with default and `inventory`
@@ -809,7 +809,7 @@ current upstream trait does not pass one.
 
 When upgrading a pre-0.14 integration, apply these changes in order:
 
-1. Use Rust 1.94 and upgrade to `qubit-magika 0.18`, `qubit-mime 0.22`,
+1. Use Rust 1.100.1 and upgrade to `qubit-magika 0.18`, `qubit-mime 0.22`,
    `qubit-fs 0.4`, `qubit-spi 0.14`, and `qubit-operation 0.3.2`.
 2. Keep provider registration and detector configuration separate: register
    `MagikaMimeDetectorProvider`, select `magika`, then call

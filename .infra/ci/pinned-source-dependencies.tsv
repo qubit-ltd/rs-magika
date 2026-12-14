@@ -9,3 +9,4 @@
 ../rs-config	https://github.com/qubit-ltd/rs-config.git	51456dc3865e04331c027c9fbb891c8c2f935adb
 ../rs-value	https://github.com/qubit-ltd/rs-value.git	00fa7c6564d83c6480cecf886c1054c2fb5d4470
 ../rs-datatype	https://github.com/qubit-ltd/rs-datatype.git	2cd6dd76cf9ff5942edb48e0704085dda1c0cd98
+../rs-atomic	https://github.com/qubit-ltd/rs-atomic.git	2cc8150f019ba8827ece1d88327a8aa46af84f12

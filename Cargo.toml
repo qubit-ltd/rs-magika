@@ -2,7 +2,7 @@
 name = "qubit-magika"
 version = "0.18.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.100.1"
 autotests = false
 authors = ["Haixing Hu <starfish.hu@gmail.com>"]
 license = "Apache-2.0"
@@ -34,6 +34,7 @@ bundled-onnxruntime = ["ort/download-binaries", "ort/tls-rustls"]
 inventory = ["qubit-mime/inventory", "qubit-spi/inventory"]
 
 [dependencies]
+qubit-atomic = { version = "0.19.0", path = "../rs-atomic" }
 magika = "^1.1"
 qubit-io = "^0.19"
 

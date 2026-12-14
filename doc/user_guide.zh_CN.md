@@ -5,7 +5,7 @@
 ## 手册目标与读者
 
 本手册面向使用 `qubit-mime`、需要通过 Magika 判断文件内容的 Rust 应用。内容对应
-`qubit-magika` 0.18，最低 Rust 版本为 1.94。crate 提供
+`qubit-magika` 0.18，最低 Rust 版本为 1.100.1。crate 提供
 `MagikaMimeDetector` 及可选的 `MagikaMimeDetectorProvider`，但不会替代
 `qubit-mime` 的 detector 选择机制和 MIME 策略。
 
@@ -378,7 +378,7 @@ fn create_detector() -> Result<MagikaMimeDetector, Box<dyn Error>> {
 按 host 过滤 metadata，先检查该 fixture 的 feature 图，再运行以下普通二进制编译检查：
 
 ```bash
-cargo +1.94.0 check --locked --manifest-path tests/fixtures/dynamic_loader/Cargo.toml --bin magika-dynamic-loader-fixture
+cargo +1.100.1 check --locked --manifest-path tests/fixtures/dynamic_loader/Cargo.toml --bin magika-dynamic-loader-fixture
 ```
 
 该命令从仓库根运行，验证常规应用依赖能否编译 `ort::init_from`。CI 随后检查锁定的
@@ -629,7 +629,7 @@ Rust panic，不涵盖 native 崩溃或 `panic = abort`。
 从 0.14 以前的集成版本升级时，按以下顺序处理：
 
 1. 将配套依赖升级到 `qubit-magika 0.18`、`qubit-mime 0.22`、`qubit-fs 0.4`、
-   `qubit-spi 0.14` 和 `qubit-operation 0.3.2`，并使用 Rust 1.94。
+   `qubit-spi 0.14` 和 `qubit-operation 0.3.2`，并使用 Rust 1.100.1。
 2. 保持 provider 注册和 detector 配置分离：注册
    `MagikaMimeDetectorProvider`，选择 `magika`，然后调用
    `create_configured(&MimeConfig)`。

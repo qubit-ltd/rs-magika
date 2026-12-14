@@ -21,6 +21,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arc-swap"
+version = "1.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -382,6 +391,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "qubit-atomic"
+version = "0.19.0"
+dependencies = [
+ "arc-swap",
+ "portable-atomic",
+]
+
+[[package]]
 name = "qubit-budget"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -528,6 +545,7 @@ version = "0.18.0"
 dependencies = [
  "libc",
  "magika",
+ "qubit-atomic",
  "qubit-fs",
  "qubit-io",
  "qubit-mime",
@@ -715,6 +733,12 @@ dependencies = [
  "linux-raw-sys",
  "windows-sys",
 ]
+
+[[package]]
+name = "rustversion"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "same-file"

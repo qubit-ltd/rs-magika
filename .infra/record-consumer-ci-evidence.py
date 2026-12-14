@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEPENDENCY_TABLE = PROJECT_ROOT / ".infra/ci/pinned-source-dependencies.tsv"
-EXPECTED_DEPENDENCY_ROW_COUNT = 10
+EXPECTED_DEPENDENCY_ROW_COUNT = 11
 
 
 def command_output(*command: str) -> str:
@@ -101,11 +101,11 @@ def self_test() -> None:
                 return "a" * 40 if Path(command[2]).name.startswith("dep-") else "unavailable (exit 1): missing fixture"
             if command[:3] == ("git", "rev-parse", "HEAD"):
                 return "b" * 40
-            if command[:3] == ("cargo", "+1.94.0", "--version"):
-                return "cargo 1.94.0"
-            if command[:3] == ("rustc", "+1.94.0", "--version"):
-                return "rustc 1.94.0"
-            if command[:3] == ("rustc", "+1.94.0", "-vV"):
+            if command[:3] == ("cargo", "+1.100.1", "--version"):
+                return "cargo 1.100.1"
+            if command[:3] == ("rustc", "+1.100.1", "--version"):
+                return "rustc 1.100.1"
+            if command[:3] == ("rustc", "+1.100.1", "-vV"):
                 return "host: x86_64-unknown-linux-gnu"
             return "Linux x86_64"
 
@@ -310,14 +310,14 @@ def main() -> int:
             reports.append(f"missing_{script}_lock: {path}")
 
     candidate = command_output("git", "rev-parse", "HEAD")
-    cargo = command_output("cargo", "+1.94.0", "--version")
-    rustc = command_output("rustc", "+1.94.0", "--version")
-    rust_host = command_output("rustc", "+1.94.0", "-vV")
+    cargo = command_output("cargo", "+1.100.1", "--version")
+    rustc = command_output("rustc", "+1.100.1", "--version")
+    rust_host = command_output("rustc", "+1.100.1", "-vV")
     host_field = next((line for line in rust_host.splitlines() if line.startswith("host: ")), "unavailable")
     platform = command_output("uname", "-srm")
     validate_provenance(
         candidate,
-        {"rustc +1.94.0": rustc, "cargo +1.94.0": cargo, "Rust host": host_field, "platform": platform},
+        {"rustc +1.100.1": rustc, "cargo +1.100.1": cargo, "Rust host": host_field, "platform": platform},
         errors,
     )
     complete = args.readme_exit == 0 and args.guide_exit == 0 and not errors
