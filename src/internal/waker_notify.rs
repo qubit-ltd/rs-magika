@@ -67,24 +67,24 @@ pub(crate) fn drop_panic_payload(payload: Box<dyn std::any::Any + Send>) {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
     use std::task::Wake;
     use std::task::Waker;
+
+    use qubit_atomic::Atomic;
 
     use super::wake_all;
     use super::wake_by_ref;
 
-    struct PayloadProbe(Arc<AtomicUsize>);
+    struct PayloadProbe(Arc<Atomic<usize>>);
 
     impl Drop for PayloadProbe {
         fn drop(&mut self) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
             panic!("injected panic payload destructor panic");
         }
     }
 
-    struct PanickingWake(Arc<AtomicUsize>);
+    struct PanickingWake(Arc<Atomic<usize>>);
 
     impl Wake for PanickingWake {
         fn wake(self: Arc<Self>) {
@@ -92,31 +92,31 @@ mod tests {
         }
     }
 
-    struct CountingWake(Arc<AtomicUsize>);
+    struct CountingWake(Arc<Atomic<usize>>);
 
     impl Wake for CountingWake {
         fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
         }
     }
 
     #[test]
     fn test_wake_all_continues_after_panicking_waker_and_payload_destructor() {
-        let payload_drops = Arc::new(AtomicUsize::new(0));
-        let normal_wakes = Arc::new(AtomicUsize::new(0));
+        let payload_drops = Arc::new(Atomic::new(0));
+        let normal_wakes = Arc::new(Atomic::new(0));
         wake_all([
             Waker::from(Arc::new(PanickingWake(Arc::clone(&payload_drops)))),
             Waker::from(Arc::new(CountingWake(Arc::clone(&normal_wakes)))),
         ]);
-        assert_eq!(1, payload_drops.load(Ordering::SeqCst));
-        assert_eq!(1, normal_wakes.load(Ordering::SeqCst));
+        assert_eq!(1, payload_drops.load_seq_cst());
+        assert_eq!(1, normal_wakes.load_seq_cst());
     }
 
     #[test]
     fn test_wake_by_ref_reports_panicking_waker_and_payload_destructor() {
-        let payload_drops = Arc::new(AtomicUsize::new(0));
+        let payload_drops = Arc::new(Atomic::new(0));
         let waker = Waker::from(Arc::new(PanickingWake(Arc::clone(&payload_drops))));
         assert!(!wake_by_ref(&waker));
-        assert_eq!(1, payload_drops.load(Ordering::SeqCst));
+        assert_eq!(1, payload_drops.load_seq_cst());
     }
 }

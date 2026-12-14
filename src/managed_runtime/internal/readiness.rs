@@ -112,23 +112,22 @@ mod tests {
     use std::future::Future;
     use std::pin::pin;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
     use std::task::Context;
     use std::task::Poll;
     use std::task::Wake;
     use std::task::Waker;
 
+    use qubit_atomic::Atomic;
     use qubit_mime::MimeResult;
 
     use super::Readiness;
 
     #[derive(Default)]
-    struct WakeCount(AtomicUsize);
+    struct WakeCount(Atomic<usize>);
 
     impl Wake for WakeCount {
         fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::Relaxed);
+            let _ = self.0.relaxed().fetch_add(1);
         }
     }
 
@@ -152,7 +151,7 @@ mod tests {
         assert!(wait.as_mut().poll(&mut context).is_pending());
         readiness.publish(Ok(()));
 
-        assert_eq!(wake_count.0.load(Ordering::Relaxed), 1);
+        assert_eq!(wake_count.0.load_relaxed(), 1);
         assert!(matches!(wait.as_mut().poll(&mut context), Poll::Ready(Ok(()))));
     }
 
@@ -170,7 +169,7 @@ mod tests {
 
         assert_eq!(Arc::strong_count(&wake_count), retained_by_readiness - 1);
         readiness.publish(Ok(()));
-        assert_eq!(wake_count.0.load(Ordering::Relaxed), 0);
+        assert_eq!(wake_count.0.load_relaxed(), 0);
     }
 
     #[test]
@@ -202,7 +201,7 @@ mod tests {
         assert!(wait.as_mut().poll(&mut context).is_pending());
         readiness.publish(Ok(()));
 
-        assert_eq!(wake_count.0.load(Ordering::Relaxed), 1);
+        assert_eq!(wake_count.0.load_relaxed(), 1);
         assert!(matches!(wait.as_mut().poll(&mut context), Poll::Ready(Ok(()))));
     }
 
@@ -221,7 +220,7 @@ mod tests {
 
         assert_eq!(Arc::strong_count(&wake_count), retained_by_readiness - 1);
         readiness.publish(Ok(()));
-        assert_eq!(wake_count.0.load(Ordering::Relaxed), 0);
+        assert_eq!(wake_count.0.load_relaxed(), 0);
     }
 
     #[test]

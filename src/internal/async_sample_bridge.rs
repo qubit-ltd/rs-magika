@@ -18,11 +18,11 @@ use std::io;
 use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
-#[cfg(test)]
-use std::sync::atomic::AtomicUsize;
-#[cfg(test)]
-use std::sync::atomic::Ordering;
 use std::task::Poll;
+#[cfg(test)]
+use qubit_atomic::atomic::RmwOrder;
+#[cfg(test)]
+use qubit_atomic::Atomic;
 
 pub(crate) use async_sample_driver::AsyncSampleDriver;
 pub(crate) use read_request::ReadRequest;
@@ -46,10 +46,10 @@ pub(crate) struct AsyncSampleBridge {
     changed: Condvar,
     /// Test synchronization for proving a reader reached the request-slot wait.
     #[cfg(test)]
-    waiting_readers: AtomicUsize,
+    waiting_readers: Atomic<usize>,
     /// Test synchronization for proving a worker reached the response wait.
     #[cfg(test)]
-    waiting_responses: AtomicUsize,
+    waiting_responses: Atomic<usize>,
 }
 
 impl AsyncSampleBridge {
@@ -83,9 +83,9 @@ impl AsyncSampleBridge {
             state: Mutex::new(BridgeState::new()),
             changed: Condvar::new(),
             #[cfg(test)]
-            waiting_readers: AtomicUsize::new(0),
+            waiting_readers: Atomic::new(0),
             #[cfg(test)]
-            waiting_responses: AtomicUsize::new(0),
+            waiting_responses: Atomic::new(0),
         })
     }
 
@@ -128,10 +128,10 @@ impl AsyncSampleBridge {
             let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
             while !state.closed && (state.pending.is_some() || state.active.is_some()) {
                 #[cfg(test)]
-                self.waiting_readers.fetch_add(1, Ordering::Release);
+                let _ = self.waiting_readers.rmw(RmwOrder::Release).fetch_add(1);
                 state = self.changed.wait(state).unwrap_or_else(|error| error.into_inner());
                 #[cfg(test)]
-                self.waiting_readers.fetch_sub(1, Ordering::Release);
+                let _ = self.waiting_readers.rmw(RmwOrder::Release).fetch_sub(1);
             }
             if state.closed {
                 return Err(closed_error());
@@ -146,10 +146,10 @@ impl AsyncSampleBridge {
         let mut result = response.result.lock().unwrap_or_else(|error| error.into_inner());
         while result.is_none() {
             #[cfg(test)]
-            self.waiting_responses.fetch_add(1, Ordering::Release);
+            let _ = self.waiting_responses.rmw(RmwOrder::Release).fetch_add(1);
             result = response.ready.wait(result).unwrap_or_else(|error| error.into_inner());
             #[cfg(test)]
-            self.waiting_responses.fetch_sub(1, Ordering::Release);
+            let _ = self.waiting_responses.rmw(RmwOrder::Release).fetch_sub(1);
         }
         match result.take().expect("response checked") {
             Ok(bytes) if bytes.len() == output.len() => {
@@ -230,8 +230,8 @@ impl AsyncSampleBridge {
     pub(crate) fn wait_for_test_waiters(&self, readers: usize, responses: usize, timeout: std::time::Duration) -> bool {
         let deadline = std::time::Instant::now() + timeout;
         while std::time::Instant::now() < deadline {
-            if self.waiting_readers.load(Ordering::Acquire) >= readers
-                && self.waiting_responses.load(Ordering::Acquire) >= responses
+            if self.waiting_readers.load() >= readers
+                && self.waiting_responses.load() >= responses
             {
                 return true;
             }

@@ -8,14 +8,14 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::sync::Weak;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Wake;
 use std::time::Duration;
+
+use qubit_atomic::Atomic;
 
 use crate::internal::async_sample_bridge::AsyncSampleBridge;
 use crate::tests::internal::bridge_wait::join_before;
@@ -196,16 +196,16 @@ fn test_empty_reads_and_closed_driver_finish_without_range_requests() {
 #[test]
 fn test_bridge_close_wakes_pending_request_and_close_waiters() {
     let bridge = AsyncSampleBridge::new(1);
-    struct CountWake(AtomicUsize);
+    struct CountWake(Atomic<usize>);
     impl Wake for CountWake {
         fn wake(self: Arc<Self>) {
             self.wake_by_ref();
         }
         fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
         }
     }
-    let counter = Arc::new(CountWake(AtomicUsize::new(0)));
+    let counter = Arc::new(CountWake(Atomic::new(0)));
     let waker = std::task::Waker::from(Arc::clone(&counter));
     let mut context = Context::from_waker(&waker);
     let mut request = std::pin::pin!(bridge.next_request());
@@ -219,7 +219,7 @@ fn test_bridge_close_wakes_pending_request_and_close_waiters() {
 
     bridge.close();
     assert!(
-        counter.0.load(Ordering::SeqCst) >= 2,
+        counter.0.load_seq_cst() >= 2,
         "close must notify both registered bridge waits"
     );
 
@@ -232,18 +232,18 @@ fn test_bridge_close_wakes_pending_request_and_close_waiters() {
 
 #[test]
 fn test_closed_wakes_registered_waiter_and_deduplicates_proven_identity() {
-    struct CountingWake(AtomicUsize);
+    struct CountingWake(Atomic<usize>);
     impl Wake for CountingWake {
         fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
         }
         fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
         }
     }
 
     let bridge = AsyncSampleBridge::new(0);
-    let counter = Arc::new(CountingWake(AtomicUsize::new(0)));
+    let counter = Arc::new(CountingWake(Atomic::new(0)));
     let waker = std::task::Waker::from(Arc::clone(&counter));
     let can_prove_same_waiter = waker.will_wake(&waker.clone());
     let mut context = Context::from_waker(&waker);
@@ -254,7 +254,7 @@ fn test_closed_wakes_registered_waiter_and_deduplicates_proven_identity() {
     bridge.close();
 
     assert!(Future::poll(closed.as_mut(), &mut context).is_ready());
-    let wakes = counter.0.load(Ordering::SeqCst);
+    let wakes = counter.0.load_seq_cst();
     assert!(wakes >= 1, "closing the bridge must wake the registered waiter");
     if can_prove_same_waiter {
         assert_eq!(
@@ -268,15 +268,15 @@ fn test_closed_wakes_registered_waiter_and_deduplicates_proven_identity() {
 fn test_next_request_drops_replaced_waker_after_releasing_bridge_lock() {
     struct DropProbe {
         bridge: Weak<AsyncSampleBridge>,
-        lock_available: Arc<AtomicBool>,
-        wake_count: Arc<AtomicUsize>,
+        lock_available: Arc<Atomic<bool>>,
+        wake_count: Arc<Atomic<usize>>,
     }
     impl Wake for DropProbe {
         fn wake(self: Arc<Self>) {
-            self.wake_count.fetch_add(1, Ordering::SeqCst);
+            let _ = self.wake_count.seq_cst().fetch_add(1);
         }
         fn wake_by_ref(self: &Arc<Self>) {
-            self.wake_count.fetch_add(1, Ordering::SeqCst);
+            let _ = self.wake_count.seq_cst().fetch_add(1);
         }
     }
     impl Drop for DropProbe {
@@ -285,13 +285,13 @@ fn test_next_request_drops_replaced_waker_after_releasing_bridge_lock() {
                 .bridge
                 .upgrade()
                 .is_some_and(|bridge| bridge.test_state_lock_available());
-            self.lock_available.store(available, Ordering::SeqCst);
+            self.lock_available.store_seq_cst(available);
         }
     }
 
     let bridge = AsyncSampleBridge::new(0);
-    let lock_available = Arc::new(AtomicBool::new(false));
-    let wake_count = Arc::new(AtomicUsize::new(0));
+    let lock_available = Arc::new(Atomic::new(false));
+    let wake_count = Arc::new(Atomic::new(0));
     let probe = Arc::new(DropProbe {
         bridge: Arc::downgrade(&bridge),
         lock_available: Arc::clone(&lock_available),
@@ -311,25 +311,25 @@ fn test_next_request_drops_replaced_waker_after_releasing_bridge_lock() {
     let mut context = Context::from_waker(new_waker);
     assert!(Future::poll(request.as_mut(), &mut context).is_pending());
     assert!(
-        lock_available.load(Ordering::SeqCst),
+        lock_available.load_seq_cst(),
         "replaced driver waker must drop after lock release"
     );
-    assert_eq!(0, wake_count.load(Ordering::SeqCst));
+    assert_eq!(0, wake_count.load_seq_cst());
 }
 
 #[test]
 fn test_next_request_deduplicates_stable_raw_waker() {
     let bridge = AsyncSampleBridge::new(0);
-    static WAKE_COUNT: AtomicUsize = AtomicUsize::new(0);
+    static WAKE_COUNT: LazyLock<Atomic<usize>> = LazyLock::new(|| Atomic::new(0));
 
     unsafe fn clone_waker(data: *const ()) -> std::task::RawWaker {
         std::task::RawWaker::new(data, &VTABLE)
     }
     unsafe fn wake_waker(_: *const ()) {
-        WAKE_COUNT.fetch_add(1, Ordering::SeqCst);
+        let _ = WAKE_COUNT.seq_cst().fetch_add(1);
     }
     unsafe fn wake_by_ref_waker(_: *const ()) {
-        WAKE_COUNT.fetch_add(1, Ordering::SeqCst);
+        let _ = WAKE_COUNT.seq_cst().fetch_add(1);
     }
     unsafe fn drop_waker(_: *const ()) {}
 
@@ -337,7 +337,7 @@ fn test_next_request_deduplicates_stable_raw_waker() {
         std::task::RawWakerVTable::new(clone_waker, wake_waker, wake_by_ref_waker, drop_waker);
     let waker = unsafe {
         std::task::Waker::from_raw(std::task::RawWaker::new(
-            &WAKE_COUNT as *const AtomicUsize as *const (),
+            &*WAKE_COUNT as *const Atomic<usize> as *const (),
             &VTABLE,
         ))
     };
@@ -355,18 +355,18 @@ fn test_next_request_deduplicates_stable_raw_waker() {
 
 #[test]
 fn test_range_publication_wakes_registered_driver() {
-    struct CountWake(AtomicUsize);
+    struct CountWake(Atomic<usize>);
     impl Wake for CountWake {
         fn wake(self: Arc<Self>) {
             self.wake_by_ref();
         }
         fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
         }
     }
 
     let bridge = Arc::new(AsyncSampleBridge::new(1));
-    let counter = Arc::new(CountWake(AtomicUsize::new(0)));
+    let counter = Arc::new(CountWake(Atomic::new(0)));
     let waker = std::task::Waker::from(Arc::clone(&counter));
     let mut context = Context::from_waker(&waker);
     let mut next_request = std::pin::pin!(bridge.next_request());
@@ -377,11 +377,11 @@ fn test_range_publication_wakes_registered_driver() {
         worker_bridge.read_at(0, &mut byte).unwrap();
     });
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while counter.0.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+    while counter.0.load_seq_cst() == 0 && std::time::Instant::now() < deadline {
         std::thread::yield_now();
     }
     assert!(
-        counter.0.load(Ordering::SeqCst) >= 1,
+        counter.0.load_seq_cst() >= 1,
         "publishing a range must wake the registered driver"
     );
     let request = match Future::poll(next_request.as_mut(), &mut context) {
