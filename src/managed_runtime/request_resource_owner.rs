@@ -7,6 +7,7 @@
 // =============================================================================
 //! Aggregate release of runtime and byte reservations.
 
+use qubit_atomic::Atomic;
 use qubit_operation::CleanupFailure;
 use qubit_operation::CleanupOutcome;
 use qubit_operation::CleanupStage;
@@ -29,7 +30,7 @@ pub(super) struct RequestResourceOwner {
     /// Driver completion, worker completion, and release publication.
     facts: std::sync::Mutex<RequestResourceCompletionFacts>,
     /// Whether a provider future was dropped without completion evidence.
-    unconfirmed_provider_io: std::sync::atomic::AtomicBool,
+    unconfirmed_provider_io: Atomic<bool>,
     /// Real resource identity installed after the scope reservation commits.
     resource_id: std::sync::OnceLock<ResourceId>,
 }
@@ -56,7 +57,7 @@ impl RequestResourceOwner {
                 driver_required,
                 ..RequestResourceCompletionFacts::default()
             }),
-            unconfirmed_provider_io: std::sync::atomic::AtomicBool::new(false),
+            unconfirmed_provider_io: Atomic::<bool>::new(false),
             resource_id: std::sync::OnceLock::new(),
         }
     }
@@ -81,7 +82,7 @@ impl RequestResourceOwner {
     /// Records that dropped provider I/O has no completion evidence.
     pub(super) fn mark_unconfirmed_provider_io(&self) {
         self.unconfirmed_provider_io
-            .store(true, std::sync::atomic::Ordering::Release);
+            .store(true);
     }
 
     /// Records that the worker released its input and completed its work.
@@ -118,13 +119,13 @@ impl RequestResourceOwner {
         };
         if complete {
             if let Some(state) = self.state.upgrade() {
-                if self.unconfirmed_provider_io.load(std::sync::atomic::Ordering::Acquire) {
+                if self.unconfirmed_provider_io.load() {
                     state.mark_access_complete();
                 } else {
                     self.release_resources();
                     state.mark_released();
                 }
-            } else if !self.unconfirmed_provider_io.load(std::sync::atomic::Ordering::Acquire) {
+            } else if !self.unconfirmed_provider_io.load() {
                 self.release_resources();
             }
         }
@@ -148,7 +149,7 @@ impl RequestResourceOwner {
     /// Returns release evidence or retains the owner when provider completion
     /// cannot be confirmed.
     pub(super) fn cleanup_outcome(self: std::sync::Arc<Self>) -> CleanupOutcome<std::sync::Arc<Self>> {
-        if self.unconfirmed_provider_io.load(std::sync::atomic::Ordering::Acquire) {
+        if self.unconfirmed_provider_io.load() {
             let resource_id = *self
                 .resource_id
                 .get()
@@ -174,6 +175,7 @@ impl RequestResourceOwner {
 
 #[cfg(test)]
 mod tests {
+    use qubit_atomic::Atomic;
     use std::sync::Arc;
 
     use super::RequestResourceOwner;
@@ -183,7 +185,7 @@ mod tests {
     #[test]
     fn test_resource_completion_recovers_poisoned_fact_and_permit_locks() {
         let service = super::super::service_permit::ServicePermit::try_acquire(
-            &Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            &Arc::new(Atomic::<usize>::new(0)),
             1,
         )
         .unwrap();

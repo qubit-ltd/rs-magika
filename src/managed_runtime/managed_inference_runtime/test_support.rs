@@ -7,9 +7,9 @@
 // =============================================================================
 //! Test-only worker construction helpers for managed inference runtime.
 
+use qubit_atomic::Atomic;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc;
 use std::sync::mpsc::SyncSender;
 
@@ -143,7 +143,7 @@ impl ManagedInferenceRuntime {
             sender: Mutex::new(Some(sender)),
             worker: Mutex::new(WorkerState::new(worker)),
             service_group,
-            active_requests: Arc::new(AtomicUsize::new(0)),
+            active_requests: Arc::new(Atomic::<usize>::new(0)),
             max_in_flight_bytes,
             byte_budget: Arc::new(ByteBudget::new(max_in_flight_bytes)),
             tasks,

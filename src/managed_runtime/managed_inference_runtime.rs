@@ -7,12 +7,12 @@
 // =============================================================================
 //! Bounded Magika execution on a session-owning worker.
 
+use qubit_atomic::Atomic;
+use qubit_atomic::atomic::primitive::AtomicU64;
 use std::future::Future;
 use std::future::poll_fn;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc;
 use std::sync::mpsc::SyncSender;
 use std::task::Context;
@@ -104,7 +104,7 @@ use self::provider_setup_owner::ProviderSetupOwner;
 mod test_support;
 
 /// Monotonically allocates identifiers for runtime child operations.
-static NEXT_CHILD_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static NEXT_CHILD_ID: AtomicU64 = AtomicU64::const_new(1);
 
 /// Maximum number of admitted requests retained by the runtime.
 const SERVICE_CAPACITY: usize = 2;
@@ -152,7 +152,7 @@ pub struct ManagedInferenceRuntime {
     service_group: OperationGroup,
     /// Runtime request slots remain occupied until worker and provider access
     /// release.
-    active_requests: Arc<AtomicUsize>,
+    active_requests: Arc<Atomic<usize>>,
     /// Runtime-wide aggregate owned-payload byte limit shared by all detectors
     /// using this runtime.
     max_in_flight_bytes: usize,
@@ -373,7 +373,7 @@ impl ManagedInferenceRuntime {
             sender: Mutex::new(Some(sender)),
             worker: Mutex::new(WorkerState::new(handle)),
             service_group,
-            active_requests: Arc::new(AtomicUsize::new(0)),
+            active_requests: Arc::new(Atomic::<usize>::new(0)),
             max_in_flight_bytes,
             byte_budget: Arc::new(ByteBudget::new(max_in_flight_bytes)),
             tasks,
@@ -561,7 +561,7 @@ impl ManagedInferenceRuntime {
         before_retain: impl FnOnce(&OperationScope) + Send + 'static,
     ) -> MimeResult<Option<String>> {
         let runtime = Arc::clone(self);
-        let cancellation_won = Arc::new(AtomicBool::new(false));
+        let cancellation_won = Arc::new(Atomic::<bool>::new(false));
         let body_cancellation_won = Arc::clone(&cancellation_won);
         let state = Arc::clone(&admission.state);
         let (handoff, mut handoff_guard) =
@@ -616,7 +616,7 @@ impl ManagedInferenceRuntime {
                     return Poll::Ready(result);
                 }
                 if stop.as_mut().poll(cx).is_ready() || request_stop.as_mut().poll(cx).is_ready() {
-                    body_cancellation_won.store(true, std::sync::atomic::Ordering::Release);
+                    body_cancellation_won.store(true);
                     state.request_stop();
                     return Poll::Ready(Err(MimeError::detector_backend(
                         "magika",
@@ -663,7 +663,7 @@ impl ManagedInferenceRuntime {
         let outcome = outcome_result.map_err(|error| {
             MimeError::detector_backend("magika", format!("operation outcome unavailable: {error:?}"))
         })?;
-        if parent.is_none() && !cancellation_won.load(std::sync::atomic::Ordering::Acquire) {
+        if parent.is_none() && !cancellation_won.load() {
             // Legacy unmanaged calls have no public handle through which a
             // caller can observe eventual settlement, so return only after
             // this operation's resources have actually been released.
@@ -995,7 +995,7 @@ impl ManagedInferenceRuntime {
         let admission = ServicePermit::try_acquire(&self.active_requests, SERVICE_CAPACITY)
             .ok_or_else(|| MimeError::detector_backend("magika", "runtime service capacity is full"))?;
         after_service_reservation();
-        let id = NEXT_CHILD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = NEXT_CHILD_ID.relaxed().fetch_inc();
         let state = Arc::new(TaskState::new_registered(
             id,
             #[cfg(test)]
@@ -1224,7 +1224,7 @@ impl ManagedInferenceRuntime {
                 unconfirmed_users: 0,
                 cleaning_resources: 0,
                 recovery_groups: 0,
-                service_resources: self.active_requests.load(std::sync::atomic::Ordering::Acquire),
+                service_resources: self.active_requests.load(),
             },
         }
     }
@@ -1507,11 +1507,11 @@ where
                         return Poll::Ready(ProviderReadEvent::Closed);
                     }
                     if guard.io_in_flight.is_none() {
-                        guard.unconfirmed_io.store(true, std::sync::atomic::Ordering::Relaxed);
+                        guard.unconfirmed_io.store_relaxed(true);
                     }
                     match read.as_mut().poll(cx) {
                         Poll::Ready(result) => {
-                            guard.unconfirmed_io.store(false, std::sync::atomic::Ordering::Relaxed);
+                            guard.unconfirmed_io.store_relaxed(false);
                             let provider_stopped = matches!(
                                 &result,
                                 Err(MagikaError::IOError(error))
@@ -1536,10 +1536,10 @@ where
                             let pending = guard
                                 .io_in_flight
                                 .as_ref()
-                                .is_none_or(|status| status.load(std::sync::atomic::Ordering::Acquire));
+                                .is_none_or(|status| status.load());
                             guard
                                 .unconfirmed_io
-                                .store(pending, std::sync::atomic::Ordering::Relaxed);
+                                .store_relaxed(pending);
                             Poll::Pending
                         }
                     }

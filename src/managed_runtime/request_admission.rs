@@ -7,10 +7,9 @@
 // =============================================================================
 //! Resources reserved before any provider operation starts.
 
+use qubit_atomic::Atomic;
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 
 use qubit_mime::MimeError;
 use qubit_mime::MimeResult;
@@ -57,7 +56,7 @@ pub(crate) struct RequestAdmission {
     /// Whether the provider future crossed its first-poll start boundary.
     provider_polled: bool,
     /// Actual provider poll state for observed aggregate reads.
-    provider_io_status: Option<Arc<AtomicBool>>,
+    provider_io_status: Option<Arc<Atomic<bool>>>,
 }
 
 impl RequestAdmission {
@@ -141,7 +140,7 @@ impl RequestAdmission {
         &mut self,
         scope: &OperationScope,
         operation: F,
-        io_in_flight: Arc<AtomicBool>,
+        io_in_flight: Arc<Atomic<bool>>,
     ) -> MimeResult<F::Output>
     where
         F: Future,
@@ -177,14 +176,14 @@ impl RequestAdmission {
         &mut self,
         scope: &OperationScope,
         operation: F,
-        io_in_flight: Option<Arc<AtomicBool>>,
+        io_in_flight: Option<Arc<Atomic<bool>>>,
     ) -> MimeResult<F::Output>
     where
         F: Future,
     {
         self.begin_provider_operation()?;
         if let Some(io_in_flight) = &io_in_flight {
-            io_in_flight.store(false, Ordering::Release);
+            io_in_flight.store(false);
             self.provider_io_status = Some(Arc::clone(io_in_flight));
         }
         // This wrapper can identify the first poll boundary precisely; the
@@ -210,7 +209,7 @@ impl RequestAdmission {
                 std::task::Poll::Ready(output) => std::task::Poll::Ready(Some(output)),
                 std::task::Poll::Pending => {
                     if let Some(io_in_flight) = &io_in_flight {
-                        let pending = io_in_flight.load(Ordering::Acquire);
+                        let pending = io_in_flight.load();
                         self.provider_pending = pending;
                         self.provider_polled = pending;
                     } else {
@@ -229,7 +228,7 @@ impl RequestAdmission {
             None => {
                 if io_in_flight
                     .as_ref()
-                    .is_some_and(|io_in_flight| io_in_flight.load(Ordering::Acquire))
+                    .is_some_and(|io_in_flight| io_in_flight.load())
                 {
                     self.provider_pending = true;
                     self.provider_polled = true;
@@ -472,7 +471,7 @@ impl Drop for RequestAdmission {
             let provider_io_unconfirmed = self
                 .provider_io_status
                 .as_ref()
-                .is_some_and(|status| status.load(Ordering::Acquire));
+                .is_some_and(|status| status.load());
             if provider_io_unconfirmed || (self.provider_pending && self.provider_polled) {
                 self.state.mark_unconfirmed_provider_io();
                 // rs-fs has no observer for provider-native completion after
@@ -502,11 +501,10 @@ impl Drop for RequestAdmission {
 
 #[cfg(test)]
 mod tests {
+    use qubit_atomic::Atomic;
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::Ordering;
     use std::task::Context;
     use std::task::Poll;
     use std::task::Waker;
@@ -532,7 +530,7 @@ mod tests {
     use crate::tests::internal::provider_input_fixture::ProviderFileSystemSpi;
 
     fn service_resource() -> ServicePermit {
-        ServicePermit::try_acquire(&Arc::new(std::sync::atomic::AtomicUsize::new(0)), 1).unwrap()
+        ServicePermit::try_acquire(&Arc::new(Atomic::<usize>::new(0)), 1).unwrap()
     }
 
     #[test]
@@ -572,7 +570,7 @@ mod tests {
     #[test]
     fn test_rejected_scope_commit_returns_admission_resources() {
         let manager = OperationManager::new(ManagerOptions::default()).unwrap();
-        let service_usage = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let service_usage = Arc::new(Atomic::<usize>::new(0));
         let operation = manager
             .try_submit(OperationOptions::default(), {
                 let service_usage = Arc::clone(&service_usage);
@@ -603,7 +601,7 @@ mod tests {
                     let owner_unattached = state.request_resource_owner().is_none();
 
                     drop(admission);
-                    let service_capacity_released = service_usage.load(Ordering::Acquire) == 0;
+                    let service_capacity_released = service_usage.load() == 0;
                     let byte_capacity_released = budget.try_acquire(8).is_some();
                     Ok::<_, String>((
                         service_returned,
@@ -766,10 +764,10 @@ mod tests {
                     budget.try_acquire(1).unwrap(),
                 );
                 admission.retain_in_scope(&scope).unwrap();
-                let io_in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let io_in_flight = Arc::new(Atomic::<bool>::new(false));
                 let status = Arc::clone(&io_in_flight);
                 let panic_during_io_poll = std::future::poll_fn(move |_| {
-                    status.store(true, Ordering::Release);
+                    status.store(true);
                     panic!("provider future unwound after actual I/O poll started");
                     #[allow(unreachable_code)]
                     Poll::<()>::Pending
@@ -815,7 +813,7 @@ mod tests {
                         .one_byte_reads();
                     let observations = provider.observations();
                     let file_system = provider.async_file_system();
-                    let io_in_flight = Arc::new(AtomicBool::new(false));
+                    let io_in_flight = Arc::new(Atomic::<bool>::new(false));
                     let mut observer = ManagedReadObserver::new(
                         Some(admission.task_state()),
                         Arc::clone(&io_in_flight),
@@ -860,18 +858,18 @@ mod tests {
                     assert!(
                         first_poll.is_pending(),
                         "expected the {full_read} 64-read cooperative yield, got {first_poll:?} after {} bytes",
-                        observations.read_bytes.load(Ordering::SeqCst)
+                        observations.read_bytes.load_seq_cst()
                     );
-                    assert_eq!(64, observations.read_bytes.load(Ordering::SeqCst));
+                    assert_eq!(64, observations.read_bytes.load_seq_cst());
                     assert!(
-                        !io_in_flight.load(Ordering::Acquire),
+                        !io_in_flight.load(),
                         "64 Ready reads followed by aggregate Pending must clear actual-I/O state"
                     );
                     state_for_cancel.request_stop();
                     assert!(matches!(operation.as_mut().poll(&mut context), Poll::Ready(Err(_))));
                     drop(operation);
                     drop(admission);
-                    assert_eq!(64, observations.read_bytes.load(Ordering::SeqCst));
+                    assert_eq!(64, observations.read_bytes.load_seq_cst());
                     Ok::<_, ()>(())
                 })
                 .unwrap();

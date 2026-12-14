@@ -7,14 +7,13 @@
 // =============================================================================
 //! Runtime-local bounded admission for worker and provider requests.
 
+use qubit_atomic::Atomic;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 /// Releases one runtime admission slot when the request's real users finish.
 pub(super) struct ServicePermit {
     /// Shared active request count decremented when the permit is dropped.
-    active: Arc<AtomicUsize>,
+    active: Arc<Atomic<usize>>,
 }
 
 impl ServicePermit {
@@ -28,12 +27,8 @@ impl ServicePermit {
     /// # Returns
     ///
     /// A permit when a slot is available, or `None` when the limit is reached.
-    pub(super) fn try_acquire(active: &Arc<AtomicUsize>, capacity: usize) -> Option<Self> {
-        active
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                (current < capacity).then_some(current + 1)
-            })
-            .ok()?;
+    pub(super) fn try_acquire(active: &Arc<Atomic<usize>>, capacity: usize) -> Option<Self> {
+        active.try_fetch_inc_up_to(capacity).ok()?;
         Some(Self {
             active: Arc::clone(active),
         })
@@ -43,6 +38,23 @@ impl ServicePermit {
 impl Drop for ServicePermit {
     /// Releases this request's runtime-local capacity slot.
     fn drop(&mut self) {
-        self.active.fetch_sub(1, Ordering::AcqRel);
+        let _ = self.active.fetch_sub(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_permit_rejects_full_counter_and_reuses_released_slot() {
+        let active = Arc::new(Atomic::new(usize::MAX - 1));
+        let permit = ServicePermit::try_acquire(&active, usize::MAX).unwrap();
+        assert_eq!(active.load(), usize::MAX);
+        assert!(ServicePermit::try_acquire(&active, usize::MAX).is_none());
+        assert_eq!(active.load(), usize::MAX);
+        drop(permit);
+        assert_eq!(active.load(), usize::MAX - 1);
+        assert!(ServicePermit::try_acquire(&active, usize::MAX).is_some());
     }
 }

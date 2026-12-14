@@ -6,12 +6,10 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
+use qubit_atomic::Atomic;
 use std::io;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use qubit_fs::AsyncFileSystem;
 use qubit_fs::FileSystem;
@@ -60,14 +58,14 @@ pub(crate) struct ProviderFileSystemSpi {
     one_byte_reads: bool,
     fail_conditional_on_open: Option<usize>,
     async_pending_once: bool,
-    async_pending_observed: Option<Arc<AtomicBool>>,
+    async_pending_observed: Option<Arc<Atomic<bool>>>,
     observations: Arc<ProviderObservations>,
 }
 
 #[derive(Default)]
 pub(crate) struct ProviderObservations {
-    pub(crate) opens: AtomicUsize,
-    pub(crate) read_bytes: AtomicUsize,
+    pub(crate) opens: Atomic<usize>,
+    pub(crate) read_bytes: Atomic<usize>,
     pub(crate) options: Mutex<Vec<ReadOptions>>,
 }
 
@@ -107,7 +105,7 @@ impl ProviderFileSystemSpi {
         self
     }
 
-    pub(crate) fn with_pending_first_async_read(mut self, observed: Arc<AtomicBool>) -> Self {
+    pub(crate) fn with_pending_first_async_read(mut self, observed: Arc<Atomic<bool>>) -> Self {
         self.async_pending_once = true;
         self.async_pending_observed = Some(observed);
         self
@@ -145,7 +143,7 @@ impl ProviderFileSystemSpi {
     }
 
     fn open_reader_inner(&self, request: OpenReaderRequest<'_>) -> FsResult<(OpenedFileInfo, Vec<u8>)> {
-        let open_index = self.observations.opens.fetch_add(1, Ordering::SeqCst);
+        let open_index = self.observations.opens.seq_cst().fetch_add(1);
         let options = request.options().options().clone();
         self.observations.options.lock().unwrap().push(options.clone());
         if self.fail_conditional_on_open == Some(open_index) && options.if_match().is_some() {
@@ -255,7 +253,7 @@ struct ProviderReader {
     one_byte_reads: bool,
     observations: Arc<ProviderObservations>,
     async_pending_once: bool,
-    async_pending_observed: Option<Arc<AtomicBool>>,
+    async_pending_observed: Option<Arc<Atomic<bool>>>,
 }
 
 impl ProviderReader {
@@ -264,7 +262,7 @@ impl ProviderReader {
         one_byte_reads: bool,
         observations: Arc<ProviderObservations>,
         async_pending_once: bool,
-        async_pending_observed: Option<Arc<AtomicBool>>,
+        async_pending_observed: Option<Arc<Atomic<bool>>>,
     ) -> Self {
         Self {
             bytes,
@@ -283,7 +281,7 @@ impl ProviderReader {
             .min(if self.one_byte_reads { 1 } else { usize::MAX });
         output[..count].copy_from_slice(&self.bytes[self.position..self.position + count]);
         self.position += count;
-        self.observations.read_bytes.fetch_add(count, Ordering::SeqCst);
+        let _ = self.observations.read_bytes.seq_cst().fetch_add(count);
         Ok(count)
     }
 }
@@ -309,7 +307,7 @@ impl AsyncInput for ProviderReader {
         if self.async_pending_once {
             self.async_pending_once = false;
             if let Some(observed) = &self.async_pending_observed {
-                observed.store(true, Ordering::SeqCst);
+                observed.store_seq_cst(true);
             }
             return std::task::Poll::Pending;
         }

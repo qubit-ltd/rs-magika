@@ -7,12 +7,10 @@
 // =============================================================================
 
 //! Session-backed Magika adapter contracts without loading the model.
+use qubit_atomic::Atomic;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Wake;
@@ -79,10 +77,10 @@ impl Drop for ReleaseProviderReadGate {
 
 #[derive(Clone)]
 pub(crate) struct Fixture {
-    opens: Arc<AtomicUsize>,
-    stats: Arc<AtomicUsize>,
-    path_opens: Arc<AtomicUsize>,
-    drops: Arc<AtomicUsize>,
+    opens: Arc<Atomic<usize>>,
+    stats: Arc<Atomic<usize>>,
+    path_opens: Arc<Atomic<usize>>,
+    drops: Arc<Atomic<usize>>,
     reads: Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
     bytes: Arc<std::sync::RwLock<Arc<[u8]>>>,
     max_read: FileSystemLimit,
@@ -90,7 +88,7 @@ pub(crate) struct Fixture {
     interrupt_kind: FsErrorKind,
     interrupt_pattern: Option<Vec<bool>>,
     stop_on_interrupt: Option<Arc<qubit_operation::OperationContext>>,
-    attempts: Arc<AtomicUsize>,
+    attempts: Arc<Atomic<usize>>,
     async_read_gate: Option<Arc<TestAsyncReadGate>>,
     async_open_gate: Option<Arc<TestAsyncReadGate>>,
     async_stat_gate: Option<Arc<TestAsyncReadGate>>,
@@ -102,10 +100,10 @@ pub(crate) struct Fixture {
 impl Fixture {
     pub(crate) fn new(bytes: &'static [u8], max_read: FileSystemLimit) -> Self {
         Self {
-            opens: Arc::new(AtomicUsize::new(0)),
-            stats: Arc::new(AtomicUsize::new(0)),
-            path_opens: Arc::new(AtomicUsize::new(0)),
-            drops: Arc::new(AtomicUsize::new(0)),
+            opens: Arc::new(Atomic::<usize>::new(0)),
+            stats: Arc::new(Atomic::<usize>::new(0)),
+            path_opens: Arc::new(Atomic::<usize>::new(0)),
+            drops: Arc::new(Atomic::<usize>::new(0)),
             reads: Arc::new(std::sync::Mutex::new(Vec::new())),
             bytes: Arc::new(std::sync::RwLock::new(Arc::from(bytes))),
             max_read,
@@ -113,7 +111,7 @@ impl Fixture {
             interrupt_kind: FsErrorKind::Interrupted,
             interrupt_pattern: None,
             stop_on_interrupt: None,
-            attempts: Arc::new(AtomicUsize::new(0)),
+            attempts: Arc::new(Atomic::<usize>::new(0)),
             async_read_gate: None,
             async_open_gate: None,
             async_stat_gate: None,
@@ -179,7 +177,7 @@ impl Fixture {
             .with_metadata(FileMetadata::new(FileKind::File).with_len(Some(length)))
     }
     fn session(&self) -> Session {
-        self.opens.fetch_add(1, Ordering::SeqCst);
+        let _ = self.opens.seq_cst().fetch_add(1);
         Session {
             bytes: self.bytes.read().unwrap().clone(),
             reads: self.reads.clone(),
@@ -200,14 +198,14 @@ impl FileSystemSpi for Fixture {
         Fixture::properties(self)
     }
     fn stat(&self, request: StatRequest<'_>) -> FsResult<StatResponse> {
-        self.stats.fetch_add(1, Ordering::SeqCst);
+        let _ = self.stats.seq_cst().fetch_add(1);
         Ok(StatResponse::new(
             request.path().clone(),
             FileMetadata::new(FileKind::File).with_len(Some(self.bytes.read().unwrap().len() as u64)),
         ))
     }
     fn open_reader(&self, _request: OpenReaderRequest<'_>) -> FsResult<OpenedReader> {
-        self.path_opens.fetch_add(1, Ordering::SeqCst);
+        let _ = self.path_opens.seq_cst().fetch_add(1);
         Err(FsError::new(
             FsErrorKind::UnsupportedOperation,
             FsOperation::OpenReader,
@@ -327,12 +325,12 @@ impl AsyncStreamInput for AsyncFixtureStream {
 struct Session {
     bytes: Arc<[u8]>,
     reads: Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
-    drops: Arc<AtomicUsize>,
+    drops: Arc<Atomic<usize>>,
     interrupt_effect: Option<Option<FsEffectState>>,
     interrupt_kind: FsErrorKind,
     interrupt_pattern: Option<Vec<bool>>,
     stop_on_interrupt: Option<Arc<qubit_operation::OperationContext>>,
-    attempts: Arc<AtomicUsize>,
+    attempts: Arc<Atomic<usize>>,
     async_read_gate: Option<Arc<TestAsyncReadGate>>,
     drop_observer: Option<Arc<dyn Fn() + Send + Sync>>,
 }
@@ -395,7 +393,7 @@ impl TestAsyncReadGate {
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        self.drops.fetch_add(1, Ordering::SeqCst);
+        let _ = self.drops.seq_cst().fetch_add(1);
         if let Some(observer) = &self.drop_observer {
             observer();
         }
@@ -403,7 +401,7 @@ impl Drop for Session {
 }
 impl RandomAccessReadSession for Session {
     fn read_at(&mut self, offset: u64, output: &mut [u8]) -> FsResult<usize> {
-        let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+        let attempt = self.attempts.seq_cst().fetch_add(1);
         self.reads.lock().unwrap().push((offset, output.len()));
         let should_interrupt = self
             .interrupt_pattern
@@ -443,7 +441,7 @@ impl AsyncRandomAccessReadSession for Session {
 fn block_on<F: Future>(future: F) -> F::Output {
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(Arc::clone(&wake));
     let mut context = Context::from_waker(&waker);
@@ -456,7 +454,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
         match future.as_mut().poll(&mut context) {
             Poll::Ready(value) => return value,
             Poll::Pending => loop {
-                if wake.notified.swap(false, Ordering::AcqRel) {
+                if wake.notified.swap(false) {
                     break;
                 }
                 let now = Instant::now();
@@ -470,7 +468,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
 /// Opens a real async random-access session for managed setup lifetime tests.
 pub(crate) type ManagedSetupSession = (
     qubit_fs::read::AsyncRandomAccessReader,
-    Arc<AtomicUsize>,
+    Arc<Atomic<usize>>,
     Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
 );
 
@@ -489,14 +487,14 @@ pub(crate) fn opened_async_session_for_managed_setup_test(
 
 struct ThreadWake {
     thread: std::thread::Thread,
-    notified: AtomicBool,
+    notified: Atomic<bool>,
 }
 impl Wake for ThreadWake {
     fn wake(self: Arc<Self>) {
         self.wake_by_ref();
     }
     fn wake_by_ref(self: &Arc<Self>) {
-        self.notified.store(true, Ordering::Release);
+        self.notified.store(true);
         self.thread.unpark();
     }
 }
@@ -518,12 +516,12 @@ fn test_sync_session_fills_direct_buffer_in_short_reads_and_obeys_segment_limit(
         SyncInput::read_at(&mut input, &mut [0; 3], 0).is_err(),
         "segmented reads must reserve the budget once per Magika request"
     );
-    assert_eq!(1, fixture.opens.load(Ordering::SeqCst));
-    assert_eq!(0, fixture.stats.load(Ordering::SeqCst));
-    assert_eq!(0, fixture.path_opens.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.opens.load_seq_cst());
+    assert_eq!(0, fixture.stats.load_seq_cst());
+    assert_eq!(0, fixture.path_opens.load_seq_cst());
     assert_eq!(vec![(2, 2), (3, 2), (4, 2), (5, 1)], *fixture.reads.lock().unwrap());
     drop(input);
-    assert_eq!(1, fixture.drops.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.drops.load_seq_cst());
 }
 
 #[test]
@@ -542,12 +540,12 @@ fn test_async_session_fills_direct_buffer_in_short_reads_and_obeys_segment_limit
         block_on(AsyncInput::read_at(&mut input, &mut [0; 3], 0)).is_err(),
         "segmented reads must reserve the budget once per Magika request"
     );
-    assert_eq!(1, fixture.opens.load(Ordering::SeqCst));
-    assert_eq!(0, fixture.stats.load(Ordering::SeqCst));
-    assert_eq!(0, fixture.path_opens.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.opens.load_seq_cst());
+    assert_eq!(0, fixture.stats.load_seq_cst());
+    assert_eq!(0, fixture.path_opens.load_seq_cst());
     assert_eq!(vec![(2, 2), (3, 2), (4, 2), (5, 1)], *fixture.reads.lock().unwrap());
     drop(input);
-    assert_eq!(1, fixture.drops.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.drops.load_seq_cst());
 }
 
 #[test]
@@ -576,13 +574,13 @@ fn test_async_session_yields_after_sixty_four_ready_short_reads() {
     ));
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(wake);
     let mut context = Context::from_waker(&waker);
 
     assert!(future.as_mut().poll(&mut context).is_pending());
-    assert_eq!(64, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(64, fixture.attempts.load_seq_cst());
     block_on(future).expect("cooperative reads should eventually fill the request");
     assert_eq!(content, output);
 }
@@ -598,7 +596,7 @@ fn test_async_session_io_marker_tracks_pending_and_ready_provider_poll() {
     .unwrap();
     let mut budget = crate::internal::read_budget::ReadBudget::new(1);
     let mut output = [0; 1];
-    let io_in_flight = Arc::new(AtomicBool::new(false));
+    let io_in_flight = Arc::new(Atomic::<bool>::new(false));
     let mut future = Box::pin(crate::internal::read_async_session_with_stop(
         &mut reader,
         1,
@@ -613,7 +611,7 @@ fn test_async_session_io_marker_tracks_pending_and_ready_provider_poll() {
     ));
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(wake);
     let mut context = Context::from_waker(&waker);
@@ -621,14 +619,14 @@ fn test_async_session_io_marker_tracks_pending_and_ready_provider_poll() {
     assert!(future.as_mut().poll(&mut context).is_pending());
     assert!(gate.started(), "provider read must reach its real Pending gate");
     assert!(
-        io_in_flight.load(Ordering::Acquire),
+        io_in_flight.load(),
         "Pending provider poll must be marked in flight"
     );
     gate.release();
     block_on(future).expect("released provider read should complete");
     assert_eq!(*b"x", output);
     assert!(
-        !io_in_flight.load(Ordering::Acquire),
+        !io_in_flight.load(),
         "Ready provider poll must clear the marker"
     );
 }
@@ -645,9 +643,9 @@ fn test_async_session_stop_after_cooperative_yield_does_not_start_next_read() {
     .unwrap();
     let mut budget = crate::internal::read_budget::ReadBudget::new(content.len());
     let mut output = vec![0; content.len()];
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(Atomic::<bool>::new(false));
     let should_stop = Arc::clone(&stop);
-    let io_in_flight = Arc::new(AtomicBool::new(false));
+    let io_in_flight = Arc::new(Atomic::<bool>::new(false));
     let mut future = Box::pin(crate::internal::read_async_session_with_stop(
         &mut reader,
         content.len() as u64,
@@ -656,28 +654,28 @@ fn test_async_session_stop_after_cooperative_yield_does_not_start_next_read() {
         0,
         AsyncSessionReadOptions {
             max_segment: None,
-            should_stop: move || should_stop.load(Ordering::Acquire),
+            should_stop: move || should_stop.load(),
             io_in_flight: Some(&io_in_flight),
         },
     ));
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(wake);
     let mut context = Context::from_waker(&waker);
 
     assert!(future.as_mut().poll(&mut context).is_pending());
-    assert_eq!(64, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(64, fixture.attempts.load_seq_cst());
     assert!(
-        !io_in_flight.load(Ordering::Acquire),
+        !io_in_flight.load(),
         "cooperative yield must not claim actual I/O"
     );
-    stop.store(true, Ordering::Release);
+    stop.store(true);
     assert!(matches!(future.as_mut().poll(&mut context), Poll::Ready(Err(_))));
     assert_eq!(
         64,
-        fixture.attempts.load(Ordering::SeqCst),
+        fixture.attempts.load_seq_cst(),
         "stop after yielding must block read 65"
     );
 }
@@ -717,13 +715,13 @@ fn test_async_session_yields_before_retry_after_sixty_fourth_ready_interruption(
     ));
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(wake);
     let mut context = Context::from_waker(&waker);
 
     assert!(future.as_mut().poll(&mut context).is_pending());
-    assert_eq!(64, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(64, fixture.attempts.load_seq_cst());
     block_on(future).expect("safe interruptions should remain retryable after yielding");
     assert_eq!(content, output);
 }
@@ -874,7 +872,7 @@ fn test_blocked_single_poll_is_supervised_and_released_by_parent_thread() {
 
         let wake = Arc::new(ThreadWake {
             thread: std::thread::current(),
-            notified: AtomicBool::new(false),
+            notified: Atomic::<bool>::new(false),
         });
         let waker = std::task::Waker::from(wake);
         let mut context = Context::from_waker(&waker);
@@ -942,14 +940,14 @@ fn test_dropping_managed_provider_driver_keeps_release_pending_without_io_comple
     let provider_gate = Arc::new(TestAsyncReadGate::new());
     let fixture = Fixture::new(b"sample", FileSystemLimit::Maximum(2)).with_async_read_gate(Arc::clone(&provider_gate));
     let _release_read_gate = ReleaseProviderReadGate(Arc::clone(&provider_gate));
-    let worker_ran = Arc::new(AtomicBool::new(false));
+    let worker_ran = Arc::new(Atomic::<bool>::new(false));
     let mark_worker_ran = Arc::clone(&worker_ran);
     let max_in_flight = MimeConfig::default().max_buffer_size();
     let runtime = Arc::new(crate::managed_runtime::ManagedInferenceRuntime::with_engine(
         supervisor.clone(),
         max_in_flight,
         Box::new(|_| panic!("cancelled sampling must not dispatch inference")),
-        Box::new(move || mark_worker_ran.store(true, Ordering::SeqCst)),
+        Box::new(move || mark_worker_ran.store_seq_cst(true)),
     ));
     let detector = Arc::new(
         crate::MagikaMimeDetector::builder()
@@ -999,7 +997,7 @@ fn test_dropping_managed_provider_driver_keeps_release_pending_without_io_comple
     let report = detector.shutdown_blocking(qubit_operation::ShutdownMode::Cancel, Duration::from_millis(50));
     assert!(report.worker_stopped);
     assert!(report.admission.snapshot.service_resources != 0);
-    assert!(!worker_ran.load(Ordering::SeqCst));
+    assert!(!worker_ran.load_seq_cst());
     assert_eq!(6, detector.runtime_snapshot().reserved_bytes);
 }
 
@@ -1016,7 +1014,7 @@ fn test_sync_session_retries_unchanged_interruption_at_same_range() {
     SyncInput::read_at(&mut input, &mut output, 3).unwrap();
 
     assert_eq!(*b"d", output);
-    assert_eq!(2, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(2, fixture.attempts.load_seq_cst());
     assert_eq!(vec![(3, 1), (3, 1)], *fixture.reads.lock().unwrap());
 }
 
@@ -1036,11 +1034,11 @@ fn test_sync_session_allows_eight_consecutive_safe_interruptions() {
     SyncInput::read_at(&mut input, &mut output, 3).unwrap();
 
     assert_eq!(*b"d", output);
-    assert_eq!(9, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(9, fixture.attempts.load_seq_cst());
     assert!(SyncInput::read_at(&mut input, &mut [0; 1], 3).is_err());
     assert_eq!(
         9,
-        fixture.attempts.load(Ordering::SeqCst),
+        fixture.attempts.load_seq_cst(),
         "overlapping logical request must reserve budget again before I/O"
     );
 }
@@ -1063,7 +1061,7 @@ fn test_sync_session_stops_after_ninth_safe_interruption_and_preserves_error() {
         .unwrap();
     assert_eq!(FsErrorKind::Interrupted, source.kind());
     assert_eq!(None, source.effect_state());
-    assert_eq!(9, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(9, fixture.attempts.load_seq_cst());
 }
 
 #[test]
@@ -1085,7 +1083,7 @@ fn test_sync_session_resets_retry_count_after_short_read_progress() {
     SyncInput::read_at(&mut input, &mut output, 2).unwrap();
 
     assert_eq!(*b"cd", output);
-    assert_eq!(18, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(18, fixture.attempts.load_seq_cst());
     assert_eq!(
         vec![(2, 2); 9].into_iter().chain(vec![(3, 1); 9]).collect::<Vec<_>>(),
         *fixture.reads.lock().unwrap()
@@ -1105,7 +1103,7 @@ fn test_sync_session_retries_interruption_without_effect_state() {
     SyncInput::read_at(&mut input, &mut output, 3).unwrap();
 
     assert_eq!(*b"d", output);
-    assert_eq!(2, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(2, fixture.attempts.load_seq_cst());
     assert_eq!(vec![(3, 1), (3, 1)], *fixture.reads.lock().unwrap());
 }
 
@@ -1130,7 +1128,7 @@ fn test_sync_session_does_not_retry_indeterminate_interruption() {
         .expect("typed filesystem error should be retained as the I/O source");
     assert_eq!(FsErrorKind::Interrupted, source.kind());
     assert_eq!(Some(FsEffectState::Indeterminate), source.effect_state());
-    assert_eq!(1, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.attempts.load_seq_cst());
     assert_eq!(vec![(3, 1)], *fixture.reads.lock().unwrap());
 }
 
@@ -1154,11 +1152,11 @@ fn test_async_session_allows_eight_consecutive_safe_interruptions() {
     block_on(AsyncInput::read_at(&mut input, &mut output, 3)).unwrap();
 
     assert_eq!(*b"d", output);
-    assert_eq!(9, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(9, fixture.attempts.load_seq_cst());
     assert!(block_on(AsyncInput::read_at(&mut input, &mut [0; 1], 3)).is_err());
     assert_eq!(
         9,
-        fixture.attempts.load(Ordering::SeqCst),
+        fixture.attempts.load_seq_cst(),
         "overlapping logical request must reserve budget again before I/O"
     );
 }
@@ -1181,7 +1179,7 @@ fn test_async_session_stops_after_ninth_safe_interruption_and_preserves_error() 
         .unwrap();
     assert_eq!(FsErrorKind::Interrupted, source.kind());
     assert_eq!(None, source.effect_state());
-    assert_eq!(9, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(9, fixture.attempts.load_seq_cst());
 }
 
 #[test]
@@ -1202,7 +1200,7 @@ fn test_async_session_resets_retry_count_after_short_read_progress() {
     block_on(AsyncInput::read_at(&mut input, &mut output, 2)).unwrap();
 
     assert_eq!(*b"cd", output);
-    assert_eq!(18, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(18, fixture.attempts.load_seq_cst());
     assert_eq!(
         vec![(2, 2); 9].into_iter().chain(vec![(3, 1); 9]).collect::<Vec<_>>(),
         *fixture.reads.lock().unwrap()
@@ -1245,7 +1243,7 @@ fn test_async_session_cancelled_interruption_does_not_retry() {
     assert_eq!(std::io::ErrorKind::Interrupted, error.kind());
     assert_eq!("provider session read stopped", error.to_string());
     assert!(crate::internal::is_session_stop_error(&error));
-    assert_eq!(1, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.attempts.load_seq_cst());
     assert_eq!(vec![(3, 1)], *fixture.reads.lock().unwrap());
 }
 
@@ -1260,12 +1258,12 @@ fn assert_async_session_retries_safe_interruption(effect: Option<FsEffectState>)
     block_on(AsyncInput::read_at(&mut input, &mut output, 3)).unwrap();
 
     assert_eq!(*b"d", output);
-    assert_eq!(2, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(2, fixture.attempts.load_seq_cst());
     assert_eq!(vec![(3, 1), (3, 1)], *fixture.reads.lock().unwrap());
     assert!(block_on(AsyncInput::read_at(&mut input, &mut [0; 6], 0)).is_err());
     assert_eq!(
         2,
-        fixture.attempts.load(Ordering::SeqCst),
+        fixture.attempts.load_seq_cst(),
         "budget rejection must happen before I/O"
     );
 }
@@ -1288,10 +1286,10 @@ fn test_async_session_preserves_indeterminate_interruption_without_retry() {
         .expect("typed filesystem error should be retained");
     assert_eq!(FsErrorKind::Interrupted, source.kind());
     assert_eq!(Some(FsEffectState::Indeterminate), source.effect_state());
-    assert_eq!(1, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.attempts.load_seq_cst());
     assert_eq!(vec![(3, 1)], *fixture.reads.lock().unwrap());
     drop(input);
-    assert_eq!(1, fixture.drops.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.drops.load_seq_cst());
 }
 
 #[test]
@@ -1313,8 +1311,8 @@ fn test_async_session_preserves_ordinary_error_without_retry() {
         .expect("typed filesystem error should be retained");
     assert_eq!(FsErrorKind::PermissionDenied, source.kind());
     assert_eq!(Some(FsEffectState::Unchanged), source.effect_state());
-    assert_eq!(1, fixture.attempts.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.attempts.load_seq_cst());
     assert_eq!(vec![(3, 1)], *fixture.reads.lock().unwrap());
     drop(input);
-    assert_eq!(1, fixture.drops.load(Ordering::SeqCst));
+    assert_eq!(1, fixture.drops.load_seq_cst());
 }

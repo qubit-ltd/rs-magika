@@ -7,10 +7,9 @@
 // =============================================================================
 //! Cancellation and actual-I/O tracking for aggregate provider reads.
 
+use qubit_atomic::Atomic;
 use std::ops::ControlFlow;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 
 use qubit_fs::read::ReadIoEvent;
 use qubit_fs::read::ReadIoObserver;
@@ -24,7 +23,7 @@ pub(crate) struct ManagedReadObserver {
     /// Managed request state set by runtime cancellation.
     state: Option<Arc<TaskState>>,
     /// Shared marker for an actual provider poll that has not reported Ready.
-    in_flight: Arc<AtomicBool>,
+    in_flight: Arc<Atomic<bool>>,
     /// Scope stop state checked directly between provider operations.
     stop_watcher: Option<Arc<StopWatcher>>,
 }
@@ -44,7 +43,7 @@ impl ManagedReadObserver {
     /// I/O when either cancellation source has fired.
     pub(crate) fn new(
         state: Option<Arc<TaskState>>,
-        in_flight: Arc<AtomicBool>,
+        in_flight: Arc<Atomic<bool>>,
         stop_watcher: Option<Arc<StopWatcher>>,
     ) -> Self {
         Self {
@@ -86,9 +85,9 @@ impl ReadIoObserver for ManagedReadObserver {
     /// * `event` - Provider I/O lifecycle event reported by rs-fs.
     fn on_io_event(&mut self, event: ReadIoEvent) {
         match event {
-            ReadIoEvent::Started { .. } => self.in_flight.store(true, Ordering::Release),
-            ReadIoEvent::Pending { .. } => self.in_flight.store(true, Ordering::Release),
-            ReadIoEvent::Ready { .. } => self.in_flight.store(false, Ordering::Release),
+            ReadIoEvent::Started { .. } => self.in_flight.store(true),
+            ReadIoEvent::Pending { .. } => self.in_flight.store(true),
+            ReadIoEvent::Ready { .. } => self.in_flight.store(false),
         }
     }
 }

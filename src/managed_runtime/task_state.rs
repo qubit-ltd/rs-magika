@@ -523,11 +523,10 @@ fn wake_all(wakers: Vec<Waker>) {
 
 #[cfg(test)]
 mod tests {
+    use qubit_atomic::Atomic;
     use std::sync::Arc;
     use std::sync::Mutex;
     use std::sync::Weak;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
     use std::task::Wake;
     use std::task::Waker;
 
@@ -537,8 +536,8 @@ mod tests {
 
     struct BridgeLockProbe {
         state: Weak<TaskState>,
-        wakes: AtomicUsize,
-        lock_available: AtomicUsize,
+        wakes: Atomic<usize>,
+        lock_available: Atomic<usize>,
     }
 
     impl Wake for BridgeLockProbe {
@@ -547,12 +546,12 @@ mod tests {
         }
 
         fn wake_by_ref(self: &Arc<Self>) {
-            self.wakes.fetch_add(1, Ordering::SeqCst);
+            let _ = self.wakes.seq_cst().fetch_add(1);
             let Some(state) = self.state.upgrade() else {
                 return;
             };
             if state.bridge.try_lock().is_ok() {
-                self.lock_available.fetch_add(1, Ordering::SeqCst);
+                let _ = self.lock_available.seq_cst().fetch_add(1);
             }
         }
     }
@@ -564,7 +563,7 @@ mod tests {
         }));
     }
 
-    struct WakeCounter(AtomicUsize);
+    struct WakeCounter(Atomic<usize>);
 
     impl Wake for WakeCounter {
         fn wake(self: Arc<Self>) {
@@ -572,24 +571,24 @@ mod tests {
         }
 
         fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
         }
     }
 
     #[test]
     fn test_pollable_stop_waiter_registers_and_wakes() {
         let state = Arc::new(TaskState::new(1, None));
-        let wake_counter = Arc::new(WakeCounter(AtomicUsize::new(0)));
+        let wake_counter = Arc::new(WakeCounter(Atomic::<usize>::new(0)));
         let waker = Waker::from(Arc::clone(&wake_counter));
         let mut context = std::task::Context::from_waker(&waker);
         let mut wait = Box::pin(state.wait_stopped());
 
         assert!(std::future::Future::poll(wait.as_mut(), &mut context).is_pending());
-        assert_eq!(wake_counter.0.load(Ordering::SeqCst), 0);
+        assert_eq!(wake_counter.0.load_seq_cst(), 0);
 
         state.request_stop();
 
-        assert_eq!(wake_counter.0.load(Ordering::SeqCst), 1);
+        assert_eq!(wake_counter.0.load_seq_cst(), 1);
         assert!(std::future::Future::poll(wait.as_mut(), &mut context).is_ready());
     }
 
@@ -621,8 +620,8 @@ mod tests {
         let state = Arc::new(TaskState::new(8, Some(Arc::downgrade(&bridge))));
         let probe = Arc::new(BridgeLockProbe {
             state: Arc::downgrade(&state),
-            wakes: AtomicUsize::new(0),
-            lock_available: AtomicUsize::new(0),
+            wakes: Atomic::<usize>::new(0),
+            lock_available: Atomic::<usize>::new(0),
         });
         let waker = Waker::from(Arc::clone(&probe));
         let mut context = std::task::Context::from_waker(&waker);
@@ -631,14 +630,14 @@ mod tests {
 
         state.request_stop();
         assert!(std::future::Future::poll(closed.as_mut(), &mut context).is_ready());
-        assert_eq!(probe.wakes.load(Ordering::SeqCst), 1);
-        assert_eq!(probe.lock_available.load(Ordering::SeqCst), 1);
+        assert_eq!(probe.wakes.load_seq_cst(), 1);
+        assert_eq!(probe.lock_available.load_seq_cst(), 1);
 
         let late_bridge_arc = crate::internal::async_sample_bridge::AsyncSampleBridge::new(0);
         let late_probe = Arc::new(BridgeLockProbe {
             state: Arc::downgrade(&state),
-            wakes: AtomicUsize::new(0),
-            lock_available: AtomicUsize::new(0),
+            wakes: Atomic::<usize>::new(0),
+            lock_available: Atomic::<usize>::new(0),
         });
         let late_waker = Waker::from(Arc::clone(&late_probe));
         let mut late_context = std::task::Context::from_waker(&late_waker);
@@ -646,8 +645,8 @@ mod tests {
         assert!(std::future::Future::poll(late_closed.as_mut(), &mut late_context).is_pending());
         state.attach_bridge(Arc::downgrade(&late_bridge_arc));
         assert!(std::future::Future::poll(late_closed.as_mut(), &mut late_context).is_ready());
-        assert_eq!(late_probe.wakes.load(Ordering::SeqCst), 1);
-        assert_eq!(late_probe.lock_available.load(Ordering::SeqCst), 1);
+        assert_eq!(late_probe.wakes.load_seq_cst(), 1);
+        assert_eq!(late_probe.lock_available.load_seq_cst(), 1);
     }
 
     #[test]
@@ -910,7 +909,7 @@ mod tests {
         let mut closed = std::pin::pin!(bridge.closed());
         assert!(std::future::Future::poll(closed.as_mut(), &mut context).is_ready());
 
-        let active = Arc::new(AtomicUsize::new(0));
+        let active = Arc::new(Atomic::<usize>::new(0));
         let service = crate::managed_runtime::service_permit::ServicePermit::try_acquire(&active, 1).unwrap();
         let budget = Arc::new(crate::managed_runtime::byte_budget::ByteBudget::new(4));
         let bytes = budget.try_acquire(4).unwrap();
@@ -927,7 +926,7 @@ mod tests {
         let inner = state.inner.lock().unwrap_or_else(|error| error.into_inner());
         assert!(inner.unconfirmed_provider_io);
         assert!(inner.released);
-        assert_eq!(0, active.load(std::sync::atomic::Ordering::Acquire));
+        assert_eq!(0, active.load());
         assert_eq!(0, budget.used());
     }
 

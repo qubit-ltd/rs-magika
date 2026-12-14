@@ -7,9 +7,8 @@
 // =============================================================================
 //! Owns provider sampling resources and reports only confirmed completion.
 
+use qubit_atomic::Atomic;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 
 use crate::internal::AsyncProviderInput;
 #[cfg(test)]
@@ -37,9 +36,9 @@ pub(super) struct ProviderDriverGuard<I> {
     /// Request lifecycle state notified when the driver completes.
     pub(super) state: Arc<TaskState>,
     /// Whether a polled provider read has not yet returned `Ready`.
-    pub(super) unconfirmed_io: AtomicBool,
+    pub(super) unconfirmed_io: Atomic<bool>,
     /// Optional actual-provider I/O state exposed by an aggregate reader.
-    pub(super) io_in_flight: Option<Arc<AtomicBool>>,
+    pub(super) io_in_flight: Option<Arc<Atomic<bool>>>,
 }
 
 impl ProviderDriverGuard<AsyncProviderInput> {
@@ -60,7 +59,7 @@ impl ProviderDriverGuard<AsyncProviderInput> {
             #[cfg(test)]
             driver: None,
             state,
-            unconfirmed_io: AtomicBool::new(false),
+            unconfirmed_io: Atomic::<bool>::new(false),
             io_in_flight: Some(io_in_flight),
         }
     }
@@ -111,13 +110,13 @@ impl<I> ProviderDriverGuard<I> {
         input: I,
         driver: AsyncSampleDriver,
         state: Arc<TaskState>,
-        io_in_flight: Option<Arc<AtomicBool>>,
+        io_in_flight: Option<Arc<Atomic<bool>>>,
     ) -> Self {
         Self {
             input: Some(input),
             driver: Some(driver),
             state,
-            unconfirmed_io: AtomicBool::new(false),
+            unconfirmed_io: Atomic::<bool>::new(false),
             io_in_flight,
         }
     }
@@ -133,9 +132,9 @@ impl<I> Drop for ProviderDriverGuard<I> {
         if self
             .io_in_flight
             .as_ref()
-            .is_some_and(|status| status.load(Ordering::Acquire))
+            .is_some_and(|status| status.load())
         {
-            self.unconfirmed_io.store(true, Ordering::Relaxed);
+            self.unconfirmed_io.store_relaxed(true);
         }
         // The read future is scoped inside the driver loop and drops before
         // this owner. Drop the input before closing the bridge, then publish
@@ -145,11 +144,11 @@ impl<I> Drop for ProviderDriverGuard<I> {
             drop(self.input.take());
         }));
         if input_drop.is_err() {
-            self.unconfirmed_io.store(true, Ordering::Relaxed);
+            self.unconfirmed_io.store_relaxed(true);
         }
         #[cfg(test)]
         drop(self.driver.take());
-        if self.unconfirmed_io.load(Ordering::Relaxed) {
+        if self.unconfirmed_io.load_relaxed() {
             self.state.mark_unconfirmed_provider_io();
         }
         self.state.mark_driver_done();

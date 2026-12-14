@@ -525,11 +525,9 @@ fn register_waker(slot: &mut Option<Waker>, candidate: &mut Option<Waker>) -> Op
 
 #[cfg(test)]
 mod tests {
+    use qubit_atomic::Atomic;
     use std::sync::Arc;
     use std::sync::Weak;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
     use std::task::Wake;
     use std::task::Waker;
 
@@ -550,7 +548,7 @@ mod tests {
     use crate::managed_runtime::worker_input::WorkerInput;
 
     fn admission_handoff_fixture() -> (Arc<RequestAdmissionHandoff>, super::RequestAdmissionHandoffGuard) {
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let admission = RequestAdmission::new(
             Arc::new(TaskState::new(798, None)),
@@ -561,15 +559,15 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct WakerProbe(AtomicUsize);
+    struct WakerProbe(Atomic<usize>);
 
     impl Wake for WakerProbe {
         fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
         }
 
         fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
         }
     }
 
@@ -582,7 +580,7 @@ mod tests {
         let waker = Waker::from(Arc::clone(&probe));
         let mut context = std::task::Context::from_waker(&waker);
         assert_eq!(Some(true), handoff.poll_body_started(&mut context));
-        assert_eq!(0, probe.0.load(Ordering::SeqCst));
+        assert_eq!(0, probe.0.load_seq_cst());
     }
 
     #[test]
@@ -594,7 +592,7 @@ mod tests {
 
         assert_eq!(None, handoff.poll_body_started(&mut context));
         assert!(handoff.take_for_root().is_some());
-        assert_eq!(1, probe.0.load(Ordering::SeqCst));
+        assert_eq!(1, probe.0.load_seq_cst());
         assert_eq!(Some(true), handoff.poll_body_started(&mut context));
     }
 
@@ -602,15 +600,15 @@ mod tests {
     fn test_handoff_waker_replacements_drop_after_state_unlock() {
         struct DropProbe {
             handoff: Weak<RequestAdmissionHandoff>,
-            lock_available: Arc<AtomicBool>,
-            wake_count: Arc<AtomicUsize>,
+            lock_available: Arc<Atomic<bool>>,
+            wake_count: Arc<Atomic<usize>>,
         }
         impl Wake for DropProbe {
             fn wake(self: Arc<Self>) {
-                self.wake_count.fetch_add(1, Ordering::SeqCst);
+                let _ = self.wake_count.seq_cst().fetch_add(1);
             }
             fn wake_by_ref(self: &Arc<Self>) {
-                self.wake_count.fetch_add(1, Ordering::SeqCst);
+                let _ = self.wake_count.seq_cst().fetch_add(1);
             }
         }
         impl Drop for DropProbe {
@@ -619,14 +617,14 @@ mod tests {
                     .handoff
                     .upgrade()
                     .is_some_and(|handoff| handoff.state.try_lock().is_ok());
-                self.lock_available.store(available, Ordering::SeqCst);
+                self.lock_available.store_seq_cst(available);
             }
         }
 
         let (handoff, _guard) = admission_handoff_fixture();
 
-        let caller_unlocked = Arc::new(AtomicBool::new(false));
-        let caller_wake_count = Arc::new(AtomicUsize::new(0));
+        let caller_unlocked = Arc::new(Atomic::<bool>::new(false));
+        let caller_wake_count = Arc::new(Atomic::<usize>::new(0));
         let caller_probe = Arc::new(DropProbe {
             handoff: Arc::downgrade(&handoff),
             lock_available: Arc::clone(&caller_unlocked),
@@ -642,20 +640,20 @@ mod tests {
         let mut context = std::task::Context::from_waker(Waker::noop());
         assert_eq!(None, handoff.poll_body_started(&mut context));
         assert!(
-            caller_unlocked.load(Ordering::SeqCst),
+            caller_unlocked.load_seq_cst(),
             "caller waker destructor must run after handoff unlock"
         );
-        assert_eq!(0, caller_wake_count.load(Ordering::SeqCst));
+        assert_eq!(0, caller_wake_count.load_seq_cst());
 
-        let child_unlocked = Arc::new(AtomicBool::new(false));
+        let child_unlocked = Arc::new(Atomic::<bool>::new(false));
         let child_unlocked_for_task = Arc::clone(&child_unlocked);
-        let child_wake_count = Arc::new(AtomicUsize::new(0));
+        let child_wake_count = Arc::new(Atomic::<usize>::new(0));
         let child_wake_count_for_task = Arc::clone(&child_wake_count);
         let manager = OperationManager::new(ManagerOptions::default()).unwrap();
         let mut operation = manager
             .as_async()
             .try_submit(OperationOptions::default(), move |scope| async move {
-                let active_requests = Arc::new(AtomicUsize::new(0));
+                let active_requests = Arc::new(Atomic::<usize>::new(0));
                 let byte_budget = Arc::new(ByteBudget::new(8));
                 let admission = RequestAdmission::new(
                     Arc::new(TaskState::new(800, None)),
@@ -686,10 +684,10 @@ mod tests {
                 let mut context = std::task::Context::from_waker(Waker::noop());
                 assert!(std::future::Future::poll(child_wait.as_mut(), &mut context).is_pending());
                 assert!(
-                    child_unlocked.load(Ordering::SeqCst),
+                    child_unlocked.load_seq_cst(),
                     "child waker destructor must run after handoff unlock"
                 );
-                assert_eq!(0, child_wake_count.load(Ordering::SeqCst));
+                assert_eq!(0, child_wake_count.load_seq_cst());
                 Ok::<_, ()>(())
             })
             .unwrap();
@@ -702,7 +700,7 @@ mod tests {
     #[test]
     fn test_child_outcome_before_body_start_releases_admission() {
         let manager = OperationManager::new(ManagerOptions::default()).unwrap();
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let active_requests_for_parent = Arc::clone(&active_requests);
         let byte_budget_for_parent = Arc::clone(&byte_budget);
@@ -720,7 +718,7 @@ mod tests {
                     handoff.register_on_parent(&scope, &mut guard, &mut outcome).await,
                     BodyStartOr::Outcome(())
                 ));
-                assert_eq!(active_requests_for_parent.load(Ordering::SeqCst), 0);
+                assert_eq!(active_requests_for_parent.load_seq_cst(), 0);
                 assert!(byte_budget_for_parent.try_acquire(8).is_some());
                 Ok::<_, ()>(())
             })
@@ -736,21 +734,21 @@ mod tests {
     #[test]
     fn test_parent_scope_commit_rejection_drops_input_before_admission() {
         struct DropProbe {
-            active: Arc<AtomicUsize>,
+            active: Arc<Atomic<usize>>,
             budget: Arc<ByteBudget>,
             state: Arc<TaskState>,
             sender: std::sync::mpsc::Sender<bool>,
         }
         impl Drop for DropProbe {
             fn drop(&mut self) {
-                let held = self.active.load(Ordering::SeqCst) == 1
+                let held = self.active.load_seq_cst() == 1
                     && self.budget.try_acquire(8).is_none()
                     && !self.state.wait_released_blocking(std::time::Duration::ZERO);
                 self.sender.send(held).unwrap();
             }
         }
         let manager = OperationManager::new(ManagerOptions::default()).unwrap();
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let active_for_parent = Arc::clone(&active_requests);
         let budget_for_parent = Arc::clone(&byte_budget);
@@ -821,14 +819,14 @@ mod tests {
                 .unwrap()
                 .wait_released_blocking(std::time::Duration::ZERO)
         );
-        assert_eq!(0, active_requests.load(Ordering::SeqCst));
+        assert_eq!(0, active_requests.load_seq_cst());
         assert!(byte_budget.try_acquire(8).is_some());
         assert!(block_on(parent.wait_settlement(), "parent operation settlement").all_released());
     }
 
     #[test]
     fn test_body_start_wait_returns_closed_when_stop_closes_handoff() {
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let admission = RequestAdmission::new(
             Arc::new(TaskState::new(899, None)),
@@ -848,14 +846,14 @@ mod tests {
             ),
             BodyStartOr::Closed(HandoffCloseReason::RequestStopped(_))
         ));
-        assert_eq!(0, active_requests.load(Ordering::SeqCst));
+        assert_eq!(0, active_requests.load_seq_cst());
         assert!(byte_budget.try_acquire(8).is_some());
     }
 
     #[test]
     fn test_dropping_caller_closes_waiting_child_and_releases_admission() {
         let manager = OperationManager::new(ManagerOptions::default()).unwrap();
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let active_requests_for_body = Arc::clone(&active_requests);
         let byte_budget_for_body = Arc::clone(&byte_budget);
@@ -886,7 +884,7 @@ mod tests {
 
                 drop(guard);
                 assert!(matches!(outcome.await.unwrap(), OperationOutcome::Succeeded(())));
-                assert_eq!(active_requests_for_body.load(Ordering::SeqCst), 0);
+                assert_eq!(active_requests_for_body.load_seq_cst(), 0);
                 assert!(byte_budget_for_body.try_acquire(8).is_some());
                 Ok::<_, ()>(())
             })
@@ -903,35 +901,34 @@ mod tests {
     fn test_runtime_stop_closes_handoff_without_caller_or_child_polling() {
         struct ReleaseObserver {
             state: Arc<TaskState>,
-            released: Arc<std::sync::atomic::AtomicBool>,
+            released: Arc<Atomic<bool>>,
         }
         impl Drop for ReleaseObserver {
             fn drop(&mut self) {
                 self.released.store(
                     self.state.wait_released_blocking(std::time::Duration::ZERO),
-                    Ordering::Release,
                 );
             }
         }
 
         struct WakeAfterRelease {
-            active_requests: Arc<AtomicUsize>,
-            observed_active: Arc<AtomicUsize>,
+            active_requests: Arc<Atomic<usize>>,
+            observed_active: Arc<Atomic<usize>>,
         }
 
         impl std::task::Wake for WakeAfterRelease {
             fn wake(self: Arc<Self>) {
                 self.observed_active
-                    .store(self.active_requests.load(Ordering::SeqCst), Ordering::SeqCst);
+                    .store_seq_cst(self.active_requests.load_seq_cst());
             }
 
             fn wake_by_ref(self: &Arc<Self>) {
                 self.observed_active
-                    .store(self.active_requests.load(Ordering::SeqCst), Ordering::SeqCst);
+                    .store_seq_cst(self.active_requests.load_seq_cst());
             }
         }
 
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let task_state = Arc::new(TaskState::new(802, None));
         let admission = RequestAdmission::new(
@@ -940,7 +937,7 @@ mod tests {
             byte_budget.try_acquire(8).unwrap(),
         );
         let state = admission.task_state();
-        let released_before_input_drop = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let released_before_input_drop = Arc::new(Atomic::<bool>::new(true));
         let input =
             super::super::worker_input::WorkerInput::Bytes(super::super::worker_input::WorkerBytes::with_drop_probe(
                 Box::new([]),
@@ -950,7 +947,7 @@ mod tests {
                 }),
             ));
         let (handoff, _guard) = RequestAdmissionHandoff::new_with_input(admission, Some(input));
-        let observed_active = Arc::new(AtomicUsize::new(usize::MAX));
+        let observed_active = Arc::new(Atomic::<usize>::new(usize::MAX));
         let waker = std::task::Waker::from(Arc::new(WakeAfterRelease {
             active_requests: Arc::clone(&active_requests),
             observed_active: Arc::clone(&observed_active),
@@ -967,7 +964,7 @@ mod tests {
         );
 
         assert_eq!(
-            active_requests.load(Ordering::SeqCst),
+            active_requests.load_seq_cst(),
             0,
             "runtime stop must return an admission that has not reached the child"
         );
@@ -975,13 +972,13 @@ mod tests {
             byte_budget.try_acquire(8).is_some(),
             "runtime stop must return the admission byte reservation"
         );
-        assert_eq!(0, observed_active.load(Ordering::SeqCst));
-        assert!(!released_before_input_drop.load(Ordering::Acquire));
+        assert_eq!(0, observed_active.load_seq_cst());
+        assert!(!released_before_input_drop.load());
     }
 
     #[test]
     fn test_runtime_stop_during_registration_leaves_local_admission_for_registrar() {
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let admission = RequestAdmission::new(
             Arc::new(TaskState::new(803, None)),
@@ -994,10 +991,10 @@ mod tests {
 
         state.request_stop();
 
-        assert_eq!(1, active_requests.load(Ordering::SeqCst));
+        assert_eq!(1, active_requests.load_seq_cst());
         assert!(byte_budget.try_acquire(8).is_none());
         assert!(!handoff.provide_to_child(Ok((admission, None))));
-        assert_eq!(0, active_requests.load(Ordering::SeqCst));
+        assert_eq!(0, active_requests.load_seq_cst());
         assert!(byte_budget.try_acquire(8).is_some());
     }
 
@@ -1005,18 +1002,17 @@ mod tests {
     fn test_stop_after_atomic_payload_take_drops_input_before_admission() {
         struct ReleaseObserver {
             state: Arc<TaskState>,
-            released: Arc<std::sync::atomic::AtomicBool>,
+            released: Arc<Atomic<bool>>,
         }
         impl Drop for ReleaseObserver {
             fn drop(&mut self) {
                 self.released.store(
                     self.state.wait_released_blocking(std::time::Duration::ZERO),
-                    Ordering::Release,
                 );
             }
         }
 
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let state = Arc::new(TaskState::new(805, None));
         let admission = RequestAdmission::new(
@@ -1024,7 +1020,7 @@ mod tests {
             ServicePermit::try_acquire(&active_requests, 1).unwrap(),
             byte_budget.try_acquire(8).unwrap(),
         );
-        let released_before_input_drop = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let released_before_input_drop = Arc::new(Atomic::<bool>::new(true));
         let input =
             super::super::worker_input::WorkerInput::Bytes(super::super::worker_input::WorkerBytes::with_drop_probe(
                 Box::new([]),
@@ -1039,15 +1035,15 @@ mod tests {
         state.request_stop();
         assert!(!handoff.provide_to_child(Ok((payload.admission, payload.input))));
 
-        assert!(!released_before_input_drop.load(Ordering::Acquire));
-        assert_eq!(0, active_requests.load(Ordering::SeqCst));
+        assert!(!released_before_input_drop.load());
+        assert_eq!(0, active_requests.load_seq_cst());
         assert!(byte_budget.try_acquire(8).is_some());
     }
 
     #[test]
     fn test_runtime_stop_closes_child_waiting_for_registration_while_parent_is_unpolled() {
         let manager = OperationManager::new(ManagerOptions::default()).unwrap();
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
         let (state_tx, state_rx) = std::sync::mpsc::sync_channel(1);
@@ -1086,11 +1082,11 @@ mod tests {
 
         let state = state_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         started_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
-        assert_eq!(1, active_requests.load(Ordering::SeqCst));
+        assert_eq!(1, active_requests.load_seq_cst());
 
         state.request_stop();
 
-        assert_eq!(0, active_requests.load(Ordering::SeqCst));
+        assert_eq!(0, active_requests.load_seq_cst());
         assert!(byte_budget.try_acquire(8).is_some());
         assert!(matches!(
             block_on(parent.wait_outcome(), "parent operation outcome").unwrap(),
@@ -1101,7 +1097,7 @@ mod tests {
     #[test]
     fn test_child_receiving_admission_detaches_request_stop_notification() {
         let manager = OperationManager::new(ManagerOptions::default()).unwrap();
-        let active_requests = Arc::new(AtomicUsize::new(0));
+        let active_requests = Arc::new(Atomic::<usize>::new(0));
         let byte_budget = Arc::new(ByteBudget::new(8));
         let active_for_parent = Arc::clone(&active_requests);
         let budget_for_parent = Arc::clone(&byte_budget);
@@ -1146,7 +1142,7 @@ mod tests {
             block_on(parent.wait_outcome(), "parent operation outcome").unwrap(),
             OperationOutcome::Succeeded(())
         ));
-        assert_eq!(0, active_requests.load(Ordering::SeqCst));
+        assert_eq!(0, active_requests.load_seq_cst());
         assert!(byte_budget.try_acquire(8).is_some());
     }
 

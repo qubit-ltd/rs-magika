@@ -7,6 +7,7 @@
 // =============================================================================
 //! Magika-backed MIME detector implementation with a session-owning worker.
 
+use qubit_atomic::Atomic;
 use std::future::Future;
 use std::io::SeekFrom;
 use std::path::Path;
@@ -451,7 +452,7 @@ impl MagikaMimeDetector {
             }
             ProviderPathRoute::ReadAll => {}
         }
-        let io_in_flight = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let io_in_flight = std::sync::Arc::new(Atomic::<bool>::new(false));
         let mut observer = ManagedReadObserver::new(
             Some(admission.task_state()),
             std::sync::Arc::clone(&io_in_flight),

@@ -7,9 +7,9 @@
 // =============================================================================
 //! Asynchronous provider-backed input for Magika feature extraction.
 
+use qubit_atomic::Atomic;
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use magika::AsyncInput;
 use magika::Result as MagikaResult;
@@ -43,7 +43,7 @@ pub(crate) struct AsyncProviderInput {
     /// Scope stop state read directly between aggregate provider I/Os.
     stop_watcher: Option<Arc<StopWatcher>>,
     /// Tracks actual provider futures, excluding aggregate scheduling yields.
-    io_in_flight: Arc<AtomicBool>,
+    io_in_flight: Arc<Atomic<bool>>,
 }
 
 impl AsyncProviderInput {
@@ -71,7 +71,7 @@ impl AsyncProviderInput {
             budget: ReadBudget::new(limit),
             stop_state: None,
             stop_watcher: None,
-            io_in_flight: Arc::new(AtomicBool::new(false)),
+            io_in_flight: Arc::new(Atomic::<bool>::new(false)),
         }
     }
 
@@ -96,7 +96,7 @@ impl AsyncProviderInput {
             budget: ReadBudget::new(limit),
             stop_state: None,
             stop_watcher: None,
-            io_in_flight: Arc::new(AtomicBool::new(false)),
+            io_in_flight: Arc::new(Atomic::<bool>::new(false)),
         }
     }
 
@@ -141,7 +141,7 @@ impl AsyncProviderInput {
     /// completed, so the marker remains clear during those yields. If this
     /// input's local future is dropped while a read is pending, the marker
     /// remains set so the runtime can settle the uncertain resource correctly.
-    pub(crate) fn io_in_flight(&self) -> Arc<AtomicBool> {
+    pub(crate) fn io_in_flight(&self) -> Arc<Atomic<bool>> {
         Arc::clone(&self.io_in_flight)
     }
 }

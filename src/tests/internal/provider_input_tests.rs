@@ -6,11 +6,10 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
+use qubit_atomic::Atomic;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Wake;
@@ -49,7 +48,7 @@ use crate::internal::session_read_stopped_io_error;
 fn run_ready<F: Future>(future: F) -> F::Output {
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(Arc::clone(&wake));
     let mut context = Context::from_waker(&waker);
@@ -62,7 +61,7 @@ fn run_ready<F: Future>(future: F) -> F::Output {
         match Future::poll(Pin::as_mut(&mut future), &mut context) {
             Poll::Ready(value) => return value,
             Poll::Pending => loop {
-                if wake.notified.swap(false, Ordering::AcqRel) {
+                if wake.notified.swap(false) {
                     break;
                 }
                 let now = Instant::now();
@@ -75,21 +74,21 @@ fn run_ready<F: Future>(future: F) -> F::Output {
 
 #[derive(Default)]
 struct CountingReadObserver {
-    ready_events: Arc<std::sync::atomic::AtomicUsize>,
-    pending_read_events: Option<Arc<std::sync::atomic::AtomicUsize>>,
+    ready_events: Arc<Atomic<usize>>,
+    pending_read_events: Option<Arc<Atomic<usize>>>,
 }
 
 impl ReadIoObserver for CountingReadObserver {
     fn on_io_event(&mut self, event: ReadIoEvent) {
         match event {
             ReadIoEvent::Ready { .. } => {
-                self.ready_events.fetch_add(1, Ordering::SeqCst);
+                let _ = self.ready_events.seq_cst().fetch_add(1);
             }
             ReadIoEvent::Pending {
                 phase: ReadIoPhase::Read,
             } => {
                 if let Some(pending_read_events) = &self.pending_read_events {
-                    pending_read_events.fetch_add(1, Ordering::SeqCst);
+                    let _ = pending_read_events.seq_cst().fetch_add(1);
                 }
             }
             _ => {}
@@ -99,14 +98,14 @@ impl ReadIoObserver for CountingReadObserver {
 
 struct ThreadWake {
     thread: std::thread::Thread,
-    notified: AtomicBool,
+    notified: Atomic<bool>,
 }
 impl Wake for ThreadWake {
     fn wake(self: Arc<Self>) {
         self.wake_by_ref();
     }
     fn wake_by_ref(self: &Arc<Self>) {
-        self.notified.store(true, Ordering::Release);
+        self.notified.store(true);
         self.thread.unpark();
     }
 }
@@ -130,7 +129,7 @@ fn test_legacy_async_provider_yields_within_completed_io_budget_for_short_reads(
     let file_system = provider.async_file_system();
     let path = Path::parse("/cooperative-legacy").unwrap();
     let mut output = vec![0; content.len()];
-    let event_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let event_count = Arc::new(Atomic::<usize>::new(0));
     let mut observer = CountingReadObserver {
         ready_events: Arc::clone(&event_count),
         pending_read_events: None,
@@ -146,7 +145,7 @@ fn test_legacy_async_provider_yields_within_completed_io_budget_for_short_reads(
     ));
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(Arc::clone(&wake));
     let mut context = Context::from_waker(&waker);
@@ -158,15 +157,15 @@ fn test_legacy_async_provider_yields_within_completed_io_budget_for_short_reads(
     let mut poll_count = 0;
     let mut max_completed_this_poll = 0;
     loop {
-        let before = event_count.load(Ordering::SeqCst);
+        let before = event_count.load_seq_cst();
         let poll = future.as_mut().poll(&mut context);
         poll_count += 1;
         assert!(
             poll_count <= 128,
             "short reads exceeded 128 polls at poll {poll_count} after completing {} provider events",
-            event_count.load(Ordering::SeqCst)
+            event_count.load_seq_cst()
         );
-        let completed_this_poll = event_count.load(Ordering::SeqCst) - before;
+        let completed_this_poll = event_count.load_seq_cst() - before;
         assert!(
             completed_this_poll <= 128,
             "one poll completed {completed_this_poll} provider operations; maximum is 128"
@@ -183,21 +182,21 @@ fn test_legacy_async_provider_yields_within_completed_io_budget_for_short_reads(
                 assert!(
                     completed_this_poll > 0,
                     "always-ready short reads made no progress on Pending poll {poll_count} after {} completed events",
-                    event_count.load(Ordering::SeqCst)
+                    event_count.load_seq_cst()
                 );
                 assert!(
-                    wake.notified.swap(false, Ordering::AcqRel),
+                    wake.notified.swap(false),
                     "cooperative yield must self-wake after {} completed events on poll {poll_count}",
-                    event_count.load(Ordering::SeqCst)
+                    event_count.load_seq_cst()
                 );
             }
         }
     }
     assert!(pending_polls >= 1);
     assert_eq!(65, max_completed_this_poll);
-    assert_eq!(4160, event_count.load(Ordering::SeqCst));
-    assert_eq!(64, observations.opens.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(4096, observations.read_bytes.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(4160, event_count.load_seq_cst());
+    assert_eq!(64, observations.opens.load_seq_cst());
+    assert_eq!(4096, observations.read_bytes.load_seq_cst());
     drop(future);
     assert_eq!(content, output);
 }
@@ -205,7 +204,7 @@ fn test_legacy_async_provider_yields_within_completed_io_budget_for_short_reads(
 #[test]
 fn test_legacy_io_budget_survives_real_provider_pending() {
     let content: Vec<u8> = (0..126).map(|index| (index % 251) as u8).collect();
-    let provider_pending_observed = Arc::new(AtomicBool::new(false));
+    let provider_pending_observed = Arc::new(Atomic::<bool>::new(false));
     let provider = ProviderFileSystemSpi::new(content.clone())
         .with_range()
         .with_max_read_range_bytes(63)
@@ -215,8 +214,8 @@ fn test_legacy_io_budget_survives_real_provider_pending() {
     let file_system = provider.async_file_system();
     let path = Path::parse("/pending-legacy-budget").unwrap();
     let mut output = vec![0; content.len()];
-    let ready_events = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let pending_read_events = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let ready_events = Arc::new(Atomic::<usize>::new(0));
+    let pending_read_events = Arc::new(Atomic::<usize>::new(0));
     let mut observer = CountingReadObserver {
         ready_events: Arc::clone(&ready_events),
         pending_read_events: Some(Arc::clone(&pending_read_events)),
@@ -232,7 +231,7 @@ fn test_legacy_io_budget_survives_real_provider_pending() {
     ));
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(Arc::clone(&wake));
     let mut context = Context::from_waker(&waker);
@@ -242,9 +241,9 @@ fn test_legacy_io_budget_survives_real_provider_pending() {
     loop {
         poll_count += 1;
         assert!(poll_count <= 4, "provider read exceeded its expected poll count");
-        let before = ready_events.load(Ordering::SeqCst);
+        let before = ready_events.load_seq_cst();
         let poll = future.as_mut().poll(&mut context);
-        let completed_this_poll = ready_events.load(Ordering::SeqCst) - before;
+        let completed_this_poll = ready_events.load_seq_cst() - before;
         assert!(
             completed_this_poll <= 128,
             "one poll completed {completed_this_poll} provider operations; maximum is 128"
@@ -258,21 +257,21 @@ fn test_legacy_io_budget_survives_real_provider_pending() {
             Poll::Pending => {
                 // This fixture deliberately leaves wake-up control to the test:
                 // the next poll resumes the real provider read or yield.
-                if !wake.notified.swap(false, Ordering::AcqRel) {
+                if !wake.notified.swap(false) {
                     waker.wake_by_ref();
-                    assert!(wake.notified.swap(false, Ordering::AcqRel));
+                    assert!(wake.notified.swap(false));
                 }
             }
         }
     }
 
-    assert!(provider_pending_observed.load(Ordering::SeqCst));
+    assert!(provider_pending_observed.load_seq_cst());
     assert_eq!(4, poll_count);
-    assert_eq!(2, pending_read_events.load(Ordering::SeqCst));
+    assert_eq!(2, pending_read_events.load_seq_cst());
     assert_eq!(vec![1, 63, 1, 63], ready_events_per_poll);
-    assert_eq!(128, ready_events.load(Ordering::SeqCst));
-    assert_eq!(2, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(126, observations.read_bytes.load(Ordering::SeqCst));
+    assert_eq!(128, ready_events.load_seq_cst());
+    assert_eq!(2, observations.opens.load_seq_cst());
+    assert_eq!(126, observations.read_bytes.load_seq_cst());
     drop(future);
     assert_eq!(content, output);
 }
@@ -287,23 +286,23 @@ fn test_legacy_yield_clears_actual_io_before_observing_cancellation() {
     let file_system = provider.async_file_system();
     let path = Path::parse("/cancel-at-cooperative-yield").unwrap();
     let mut output = [0; 128];
-    let in_flight = Arc::new(AtomicBool::new(false));
-    let stop_seen = Arc::new(AtomicBool::new(false));
+    let in_flight = Arc::new(Atomic::<bool>::new(false));
+    let stop_seen = Arc::new(Atomic::<bool>::new(false));
 
     struct CancelAtYield {
-        in_flight: Arc<AtomicBool>,
+        in_flight: Arc<Atomic<bool>>,
         stop_requested: bool,
-        stop_seen: Arc<AtomicBool>,
+        stop_seen: Arc<Atomic<bool>>,
         read_bytes: usize,
     }
     impl ReadIoObserver for CancelAtYield {
         fn before_io(&mut self, phase: ReadIoPhase) -> std::ops::ControlFlow<()> {
             if self.stop_requested && phase == ReadIoPhase::Open {
                 assert!(
-                    !self.in_flight.load(Ordering::Acquire),
+                    !self.in_flight.load(),
                     "cooperative yield must not retain an in-flight I/O marker"
                 );
-                self.stop_seen.store(true, Ordering::Release);
+                self.stop_seen.store(true);
                 std::ops::ControlFlow::Break(())
             } else {
                 std::ops::ControlFlow::Continue(())
@@ -313,9 +312,9 @@ fn test_legacy_yield_clears_actual_io_before_observing_cancellation() {
         fn on_io_event(&mut self, event: ReadIoEvent) {
             match event {
                 ReadIoEvent::Started { .. } | ReadIoEvent::Pending { .. } => {
-                    self.in_flight.store(true, Ordering::Release);
+                    self.in_flight.store(true);
                 }
-                ReadIoEvent::Ready { .. } => self.in_flight.store(false, Ordering::Release),
+                ReadIoEvent::Ready { .. } => self.in_flight.store(false),
             }
         }
 
@@ -344,15 +343,15 @@ fn test_legacy_yield_clears_actual_io_before_observing_cancellation() {
     ));
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::<bool>::new(false),
     });
     let waker = std::task::Waker::from(Arc::clone(&wake));
     let mut context = Context::from_waker(&waker);
 
     assert!(future.as_mut().poll(&mut context).is_pending());
-    assert!(wake.notified.swap(false, Ordering::AcqRel));
-    assert!(!in_flight.load(Ordering::Acquire));
-    assert!(!stop_seen.load(Ordering::Acquire));
+    assert!(wake.notified.swap(false));
+    assert!(!in_flight.load());
+    assert!(!stop_seen.load());
     let error = match future.as_mut().poll(&mut context) {
         Poll::Ready(Err(Error::IOError(error))) => error,
         result => panic!("observer cancellation should produce its typed I/O error: {result:?}"),
@@ -369,9 +368,9 @@ fn test_legacy_yield_clears_actual_io_before_observing_cancellation() {
             .expect("observer-stop marker must remain the I/O error source")
             .to_string()
     );
-    assert!(stop_seen.load(Ordering::Acquire));
-    assert_eq!(1, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(64, observations.read_bytes.load(Ordering::SeqCst));
+    assert!(stop_seen.load());
+    assert_eq!(1, observations.opens.load_seq_cst());
+    assert_eq!(64, observations.read_bytes.load_seq_cst());
 }
 
 #[test]
@@ -466,7 +465,7 @@ fn test_sync_legacy_provider_reads_bounded_ranges_and_reserves_budget_once() {
     assert_eq!(options[1].length(), Some(2));
     drop(options);
 
-    let opens_before = observations.opens.load(std::sync::atomic::Ordering::SeqCst);
+    let opens_before = observations.opens.load_seq_cst();
     let mut another_byte = [0];
     let error = SyncInput::read_at(&mut input, &mut another_byte, 0).unwrap_err();
     assert!(matches!(
@@ -475,7 +474,7 @@ fn test_sync_legacy_provider_reads_bounded_ranges_and_reserves_budget_once() {
     ));
     assert_eq!(
         opens_before,
-        observations.opens.load(std::sync::atomic::Ordering::SeqCst)
+        observations.opens.load_seq_cst()
     );
 }
 
@@ -500,7 +499,7 @@ fn test_async_legacy_provider_reads_bounded_ranges_and_reserves_budget_once() {
     assert_eq!(options[1].length(), Some(2));
     drop(options);
 
-    let opens_before = observations.opens.load(std::sync::atomic::Ordering::SeqCst);
+    let opens_before = observations.opens.load_seq_cst();
     let mut another_byte = [0];
     let error = run_ready(AsyncInput::read_at(&mut input, &mut another_byte, 0)).unwrap_err();
     assert!(matches!(
@@ -509,7 +508,7 @@ fn test_async_legacy_provider_reads_bounded_ranges_and_reserves_budget_once() {
     ));
     assert_eq!(
         opens_before,
-        observations.opens.load(std::sync::atomic::Ordering::SeqCst)
+        observations.opens.load_seq_cst()
     );
 }
 
@@ -565,7 +564,7 @@ fn test_legacy_provider_empty_unknown_zero_short_and_conditional_ranges() {
     let empty_fs = empty_provider.file_system();
     let mut empty_input = SyncProviderInput::new(&empty_fs, &path, 3, None, 0);
     SyncInput::read_at(&mut empty_input, &mut [], u64::MAX).unwrap();
-    assert_eq!(0, empty_observations.opens.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, empty_observations.opens.load_seq_cst());
 
     let unknown_provider = ProviderFileSystemSpi::new(vec![0, 1, 2]).with_range();
     let unknown_observations = unknown_provider.observations();
@@ -595,7 +594,7 @@ fn test_legacy_provider_empty_unknown_zero_short_and_conditional_ranges() {
         map_provider_magika_error(async_error),
         MimeError::Io(ref error) if error.kind() == std::io::ErrorKind::InvalidInput
     ));
-    assert_eq!(0, zero_observations.opens.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, zero_observations.opens.load_seq_cst());
 
     let short_provider = ProviderFileSystemSpi::new(vec![0, 1, 2])
         .with_range()
@@ -609,7 +608,7 @@ fn test_legacy_provider_empty_unknown_zero_short_and_conditional_ranges() {
         short_provider
             .observations()
             .opens
-            .load(std::sync::atomic::Ordering::SeqCst)
+            .load_seq_cst()
     );
 
     let version = ResourceVersion::new("v1");

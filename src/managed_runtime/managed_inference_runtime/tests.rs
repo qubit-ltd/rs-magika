@@ -6,14 +6,12 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
+use qubit_atomic::Atomic;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::task::Context;
 use std::task::Poll;
@@ -133,7 +131,7 @@ impl Wake for PanicWake {
     }
 }
 
-struct CountWake(AtomicUsize);
+struct CountWake(Atomic<usize>);
 
 impl Wake for CountWake {
     fn wake(self: Arc<Self>) {
@@ -141,13 +139,13 @@ impl Wake for CountWake {
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        let _ = self.0.seq_cst().fetch_add(1);
     }
 }
 
 struct WorkerPanicPayloadProbe {
     runtime: Arc<Mutex<Option<std::sync::Weak<ManagedInferenceRuntime>>>>,
-    observed_updated_state: Arc<AtomicBool>,
+    observed_updated_state: Arc<Atomic<bool>>,
     panic_on_drop: bool,
 }
 
@@ -165,7 +163,7 @@ impl Drop for WorkerPanicPayloadProbe {
                     .try_lock()
                     .is_ok_and(|worker| worker.stopped && worker.panicked)
             });
-        self.observed_updated_state.store(observed, Ordering::SeqCst);
+        self.observed_updated_state.store_seq_cst(observed);
         if self.panic_on_drop {
             panic!("worker join payload destructor panic");
         }
@@ -562,7 +560,7 @@ fn test_snapshot_active_request_release_and_shutdown_are_bounded() {
         Duration::from_secs(5),
     );
     assert!(registry_empty, "released task must leave the registry");
-    assert_eq!(0, runtime.active_requests.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, runtime.active_requests.load_seq_cst());
 }
 
 #[test]
@@ -728,7 +726,7 @@ fn test_snapshot_driver_release_and_registry_cleanup_are_bounded() {
         Duration::from_secs(5),
     );
     assert!(registry_empty, "released task must leave the registry");
-    assert_eq!(0, runtime.active_requests.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, runtime.active_requests.load_seq_cst());
 }
 
 #[test]
@@ -797,7 +795,7 @@ fn assert_scope_admission_rollback(stopped: bool) {
             let no_tasks = request_runtime.tasks.lock().unwrap().is_empty();
             let active = request_runtime
                 .active_requests
-                .load(std::sync::atomic::Ordering::SeqCst);
+                .load_seq_cst();
             let full_budget_returned = request_runtime
                 .reserve_for_provider(None, 8)
                 .map(|permit| {
@@ -885,7 +883,7 @@ fn test_scope_admission_repeated_failures_do_not_accumulate() {
                 assert_eq!(
                     request_runtime
                         .active_requests
-                        .load(std::sync::atomic::Ordering::SeqCst),
+                        .load_seq_cst(),
                     0
                 );
                 drop(
@@ -960,7 +958,7 @@ fn test_scope_admission_failure_preserves_other_request() {
     assert_eq!(tasks.len(), 1);
     assert!(Arc::ptr_eq(&tasks[0], &original_state));
     drop(tasks);
-    assert_eq!(runtime.active_requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(runtime.active_requests.load_seq_cst(), 1);
     assert!(runtime.byte_budget.try_acquire(5).is_none());
     drop(
         runtime
@@ -976,7 +974,7 @@ fn test_scope_admission_failure_preserves_other_request() {
     assert!(Arc::ptr_eq(&runtime.tasks.lock().unwrap()[0], &original_state));
     drop(independent);
     assert!(runtime.tasks.lock().unwrap().is_empty());
-    assert_eq!(runtime.active_requests.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(runtime.active_requests.load_seq_cst(), 0);
     drop(
         runtime
             .byte_budget
@@ -991,17 +989,17 @@ fn test_scope_admission_failure_preserves_other_request() {
 fn test_borrowed_content_closed_does_not_copy() {
     let runtime = borrowed_test_runtime(8);
     let _ = runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(2));
-    let copies = std::sync::atomic::AtomicUsize::new(0);
+    let copies = Atomic::<usize>::new(0);
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.detect_content_unmanaged_with_copy(b"x", |_| {
-            copies.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = copies.seq_cst().fetch_add(1);
             Box::from(b"x".as_slice())
         }),
         "closed borrowed content rejection",
         Duration::from_secs(2),
     );
     assert!(result.is_err());
-    assert_eq!(copies.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(copies.load_seq_cst(), 0);
 }
 
 #[test]
@@ -1009,17 +1007,17 @@ fn test_borrowed_content_full_does_not_copy() {
     let runtime = borrowed_test_runtime(8);
     let first = runtime.reserve_for_provider(None, 0).unwrap();
     let second = runtime.reserve_for_provider(None, 0).unwrap();
-    let copies = std::sync::atomic::AtomicUsize::new(0);
+    let copies = Atomic::<usize>::new(0);
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.detect_content_unmanaged_with_copy(b"x", |_| {
-            copies.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = copies.seq_cst().fetch_add(1);
             Box::from(b"x".as_slice())
         }),
         "full borrowed content rejection",
         Duration::from_secs(2),
     );
     assert!(result.is_err());
-    assert_eq!(copies.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(copies.load_seq_cst(), 0);
     drop((first, second));
     let _ = runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(2));
 }
@@ -1028,17 +1026,17 @@ fn test_borrowed_content_full_does_not_copy() {
 fn test_borrowed_content_budget_rejection_does_not_copy() {
     let runtime = borrowed_test_runtime(8);
     let reservation = runtime.reserve_for_provider(None, 8).unwrap();
-    let copies = std::sync::atomic::AtomicUsize::new(0);
+    let copies = Atomic::<usize>::new(0);
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.detect_content_unmanaged_with_copy(b"x", |_| {
-            copies.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = copies.seq_cst().fetch_add(1);
             Box::from(b"x".as_slice())
         }),
         "borrowed content budget rejection",
         Duration::from_secs(2),
     );
     assert!(result.is_err());
-    assert_eq!(copies.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(copies.load_seq_cst(), 0);
     drop(reservation);
     let _ = runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(2));
 }
@@ -1046,10 +1044,10 @@ fn test_borrowed_content_budget_rejection_does_not_copy() {
 #[test]
 fn test_borrowed_content_accepted_copies_once() {
     let runtime = borrowed_test_runtime(8);
-    let copies = std::sync::atomic::AtomicUsize::new(0);
+    let copies = Atomic::<usize>::new(0);
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.detect_content_unmanaged_with_copy(b"x", |content| {
-            copies.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = copies.seq_cst().fetch_add(1);
             assert!(runtime.byte_budget.try_acquire(8).is_none());
             content.to_vec().into_boxed_slice()
         }),
@@ -1057,7 +1055,7 @@ fn test_borrowed_content_accepted_copies_once() {
         Duration::from_secs(2),
     );
     assert_eq!(result.unwrap(), None);
-    assert_eq!(copies.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(copies.load_seq_cst(), 1);
     assert!(runtime.byte_budget.try_acquire(8).is_some());
     let report = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2));
     assert!(report.worker_stopped);
@@ -1067,13 +1065,13 @@ fn test_borrowed_content_accepted_copies_once() {
 fn test_owned_bytes_conversion_closed_does_not_convert() {
     let runtime = borrowed_test_runtime(8);
     let _ = runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(2));
-    let conversions = std::sync::atomic::AtomicUsize::new(0);
+    let conversions = Atomic::<usize>::new(0);
     let mut bytes = Vec::with_capacity(32);
     bytes.push(b'x');
 
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.submit_owned_bytes(None, bytes, |_| {
-            conversions.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = conversions.seq_cst().fetch_add(1);
             Box::from(b"x".as_slice())
         }),
         "closed owned bytes rejection",
@@ -1084,7 +1082,7 @@ fn test_owned_bytes_conversion_closed_does_not_convert() {
         result.unwrap_err().to_string(),
         MimeError::detector_backend("magika", "runtime admission is closed after cancellation").to_string()
     );
-    assert_eq!(conversions.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(conversions.load_seq_cst(), 0);
 }
 
 #[test]
@@ -1092,13 +1090,13 @@ fn test_owned_bytes_conversion_full_does_not_convert() {
     let runtime = borrowed_test_runtime(8);
     let first = runtime.reserve_for_provider(None, 0).unwrap();
     let second = runtime.reserve_for_provider(None, 0).unwrap();
-    let conversions = std::sync::atomic::AtomicUsize::new(0);
+    let conversions = Atomic::<usize>::new(0);
     let mut bytes = Vec::with_capacity(32);
     bytes.push(b'x');
 
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.submit_owned_bytes(None, bytes, |_| {
-            conversions.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = conversions.seq_cst().fetch_add(1);
             Box::from(b"x".as_slice())
         }),
         "full owned bytes rejection",
@@ -1109,7 +1107,7 @@ fn test_owned_bytes_conversion_full_does_not_convert() {
         result.unwrap_err().to_string(),
         MimeError::detector_backend("magika", "runtime service capacity is full").to_string()
     );
-    assert_eq!(conversions.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(conversions.load_seq_cst(), 0);
     drop((first, second));
     let _ = runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(2));
 }
@@ -1118,13 +1116,13 @@ fn test_owned_bytes_conversion_full_does_not_convert() {
 fn test_owned_bytes_conversion_budget_rejection_does_not_convert() {
     let runtime = borrowed_test_runtime(8);
     let reservation = runtime.reserve_for_provider(None, 8).unwrap();
-    let conversions = std::sync::atomic::AtomicUsize::new(0);
+    let conversions = Atomic::<usize>::new(0);
     let mut bytes = Vec::with_capacity(32);
     bytes.push(b'x');
 
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.submit_owned_bytes(None, bytes, |_| {
-            conversions.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = conversions.seq_cst().fetch_add(1);
             Box::from(b"x".as_slice())
         }),
         "owned bytes budget rejection",
@@ -1135,7 +1133,7 @@ fn test_owned_bytes_conversion_budget_rejection_does_not_convert() {
         result.unwrap_err().to_string(),
         MimeError::detector_backend("magika", "runtime in-flight byte budget is full").to_string()
     );
-    assert_eq!(conversions.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(conversions.load_seq_cst(), 0);
     drop(reservation);
     let _ = runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(2));
 }
@@ -1143,13 +1141,13 @@ fn test_owned_bytes_conversion_budget_rejection_does_not_convert() {
 #[test]
 fn test_owned_bytes_conversion_over_limit_does_not_convert() {
     let runtime = borrowed_test_runtime(8);
-    let conversions = std::sync::atomic::AtomicUsize::new(0);
+    let conversions = Atomic::<usize>::new(0);
     let mut bytes = Vec::with_capacity(32);
     bytes.extend_from_slice(b"012345678");
 
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.submit_owned_bytes(None, bytes, |_| {
-            conversions.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = conversions.seq_cst().fetch_add(1);
             Box::from(b"012345678".as_slice())
         }),
         "over-limit owned bytes rejection",
@@ -1160,26 +1158,26 @@ fn test_owned_bytes_conversion_over_limit_does_not_convert() {
         result,
         Err(MimeError::BufferLimitExceeded { requested: 9, limit: 8 })
     ));
-    assert_eq!(conversions.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(conversions.load_seq_cst(), 0);
     let _ = runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(2));
 }
 
 #[test]
 fn test_owned_bytes_conversion_accepted_after_reservation_and_releases_capacity() {
     let runtime = borrowed_test_runtime(8);
-    let conversions = std::sync::atomic::AtomicUsize::new(0);
+    let conversions = Atomic::<usize>::new(0);
     let mut bytes = Vec::with_capacity(32);
     bytes.extend_from_slice(b"payload");
 
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.submit_owned_bytes(None, bytes, |bytes| {
-            conversions.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = conversions.seq_cst().fetch_add(1);
             assert_eq!(
                 bytes.len(),
                 runtime.byte_budget.used(),
                 "owned byte admission must reserve exactly the logical length before conversion"
             );
-            assert_eq!(runtime.active_requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert_eq!(runtime.active_requests.load_seq_cst(), 1);
             assert_eq!(bytes.len(), 7);
             bytes.into_boxed_slice()
         }),
@@ -1188,9 +1186,9 @@ fn test_owned_bytes_conversion_accepted_after_reservation_and_releases_capacity(
     );
 
     assert_eq!(result.unwrap(), None);
-    assert_eq!(conversions.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(conversions.load_seq_cst(), 1);
     assert!(runtime.byte_budget.try_acquire(8).is_some());
-    assert_eq!(runtime.active_requests.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(runtime.active_requests.load_seq_cst(), 0);
     assert!(runtime.reserve_for_provider(None, 8).is_ok());
     let report = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2));
     assert!(report.worker_stopped);
@@ -1406,7 +1404,7 @@ fn test_admitted_bytes_preserve_published_result_when_cancel_follows() {
 
 #[test]
 fn test_range_driver_returns_published_result_after_runtime_stop_without_reading() {
-    struct ReadCountingInput(Arc<std::sync::atomic::AtomicUsize>);
+    struct ReadCountingInput(Arc<Atomic<usize>>);
 
     impl magika::AsyncInput for ReadCountingInput {
         fn length(&self) -> impl Future<Output = Result<u64, MagikaError>> {
@@ -1414,7 +1412,7 @@ fn test_range_driver_returns_published_result_after_runtime_stop_without_reading
         }
 
         fn read_at(&mut self, _buffer: &mut [u8], _offset: u64) -> impl Future<Output = Result<(), MagikaError>> {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
             std::future::ready(Ok(()))
         }
     }
@@ -1425,7 +1423,7 @@ fn test_range_driver_returns_published_result_after_runtime_stop_without_reading
         ChildOutcomeKind::Succeeded,
     );
     state.request_stop();
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reads = Arc::new(Atomic::<usize>::new(0));
     let bridge = crate::internal::async_sample_bridge::AsyncSampleBridge::new(1);
     let result = crate::tests::internal::bridge_wait::poll_before(
         super::drive_async_input(
@@ -1441,7 +1439,7 @@ fn test_range_driver_returns_published_result_after_runtime_stop_without_reading
     );
 
     assert_eq!(Some("application/x-published".to_owned()), result.unwrap());
-    assert_eq!(0, reads.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, reads.load_seq_cst());
 }
 
 #[test]
@@ -1463,7 +1461,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
         );
     }
 
-    struct PendingInput(Arc<std::sync::atomic::AtomicUsize>);
+    struct PendingInput(Arc<Atomic<usize>>);
 
     impl magika::AsyncInput for PendingInput {
         fn length(&self) -> impl Future<Output = Result<u64, MagikaError>> {
@@ -1473,7 +1471,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
         fn read_at(&mut self, _buffer: &mut [u8], _offset: u64) -> impl Future<Output = Result<(), MagikaError>> {
             let reads = Arc::clone(&self.0);
             std::future::poll_fn(move |_| {
-                reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = reads.seq_cst().fetch_add(1);
                 Poll::Pending
             })
         }
@@ -1485,7 +1483,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
     let state = Arc::new(super::super::task_state::TaskState::new(9101, None));
     let bridge = crate::internal::async_sample_bridge::AsyncSampleBridge::new(1);
     state.attach_bridge(Arc::downgrade(&bridge));
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reads = Arc::new(Atomic::<usize>::new(0));
     let mut driver = Box::pin(super::drive_async_input_with_stops(
         ProviderDriverGuard::new(PendingInput(Arc::clone(&reads)), bridge.driver(), Arc::clone(&state)),
         InferenceFuture::new(Arc::clone(&state)),
@@ -1510,13 +1508,13 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
     assert!(
         stopped.is_some(),
         "timed out waiting for cancellation while driver waited for first range; reads={}",
-        reads.load(std::sync::atomic::Ordering::SeqCst)
+        reads.load_seq_cst()
     );
     assert!(
         stopped.unwrap().is_err(),
         "runtime Cancel must be reported before native inference completes"
     );
-    assert_eq!(0, reads.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, reads.load_seq_cst());
 
     // A stop during an active provider read must also finish the business
     // future while the worker remains pending. Closing the bridge wakes the
@@ -1529,7 +1527,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
         let mut bytes = [0];
         worker_bridge.read_at(0, &mut bytes)
     });
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reads = Arc::new(Atomic::<usize>::new(0));
     let mut driver = Box::pin(super::drive_async_input_with_stops(
         ProviderDriverGuard::new(PendingInput(Arc::clone(&reads)), bridge.driver(), Arc::clone(&state)),
         InferenceFuture::new(Arc::clone(&state)),
@@ -1538,7 +1536,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
     ));
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     let reached_active_read = loop {
-        if reads.load(std::sync::atomic::Ordering::SeqCst) != 0 {
+        if reads.load_seq_cst() != 0 {
             break true;
         }
         if std::time::Instant::now() >= deadline {
@@ -1561,7 +1559,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
         std::thread::park_timeout(cancel_deadline.saturating_duration_since(std::time::Instant::now()));
     };
     drop(driver);
-    let active_read_count = reads.load(std::sync::atomic::Ordering::SeqCst);
+    let active_read_count = reads.load_seq_cst();
     let cancellation_observed = stopped.as_ref().is_some_and(Result::is_err);
     assert!(
         reached_active_read,
@@ -1576,7 +1574,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
     );
     assert!(cancellation_observed, "runtime Cancel must end an active range read");
     wait_for_worker(worker, "active provider read", active_read_count, cancellation_observed);
-    assert_eq!(1, reads.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(1, reads.load_seq_cst());
 
     // Linearize cancellation at the provider-start gate after the worker has
     // published a range. The inference stays pending, so the driver must
@@ -1595,7 +1593,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
         None,
         Some(Arc::downgrade(&admission_gate)),
     ));
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reads = Arc::new(Atomic::<usize>::new(0));
     let mut driver = Box::pin(super::drive_async_input_with_stops(
         ProviderDriverGuard::new(PendingInput(Arc::clone(&reads)), bridge.driver(), Arc::clone(&state)),
         InferenceFuture::new(Arc::clone(&state)),
@@ -1618,7 +1616,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
     };
     let rejection_observed = rejected.as_ref().is_some_and(Result::is_err);
     drop(driver);
-    let rejection_reads = reads.load(std::sync::atomic::Ordering::SeqCst);
+    let rejection_reads = reads.load_seq_cst();
     assert!(rejected.is_some(), "provider-start rejection must end business waiting");
     assert!(
         rejection_observed,
@@ -1637,7 +1635,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
         ChildOutcomeKind::Succeeded,
     );
     state.request_stop();
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reads = Arc::new(Atomic::<usize>::new(0));
     let result = crate::tests::internal::bridge_wait::poll_before(
         super::drive_async_input_with_stops(
             ProviderDriverGuard::new(PendingInput(Arc::clone(&reads)), bridge.driver(), Arc::clone(&state)),
@@ -1649,7 +1647,7 @@ fn test_range_runtime_cancel_is_observable_at_driver_wait_boundaries() {
         Duration::from_secs(2),
     );
     assert_eq!(Some("application/x-runtime-cancel-result".to_owned()), result.unwrap());
-    assert_eq!(0, reads.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, reads.load_seq_cst());
 }
 
 #[test]
@@ -1860,7 +1858,6 @@ fn test_range_driver_closes_bridge_when_cancellation_interrupts_provider_read() 
 
 #[test]
 fn test_managed_public_handoffs_close_without_repolling_caller() {
-    use std::sync::atomic::Ordering;
 
     for provider_entry in [false, true] {
         for worker_fault in [false, true] {
@@ -1961,7 +1958,7 @@ fn test_managed_public_handoffs_close_without_repolling_caller() {
 
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             while runtime.snapshot().reserved_bytes != 0
-                || runtime.active_requests.load(Ordering::SeqCst) != 0
+                || runtime.active_requests.load_seq_cst() != 0
                 || !runtime.tasks.lock().unwrap().is_empty()
             {
                 assert!(
@@ -1971,13 +1968,13 @@ fn test_managed_public_handoffs_close_without_repolling_caller() {
                 std::thread::yield_now();
             }
             assert_eq!(0, runtime.snapshot().reserved_bytes);
-            assert_eq!(0, runtime.active_requests.load(Ordering::SeqCst));
+            assert_eq!(0, runtime.active_requests.load_seq_cst());
             assert!(
                 runtime.tasks.lock().unwrap().is_empty(),
                 "stopped child did not release its runtime task"
             );
-            assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-            assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
+            assert_eq!(0, observations.opens.load_seq_cst());
+            assert_eq!(0, observations.read_bytes.load_seq_cst());
             task_gate.release();
             let _ = crate::tests::internal::bridge_wait::poll_before(
                 operation.wait_outcome(),
@@ -1995,7 +1992,6 @@ fn test_managed_public_handoffs_close_without_repolling_caller() {
 
 #[test]
 fn test_managed_public_handoffs_deliver_admission_and_complete() {
-    use std::sync::atomic::Ordering;
 
     for provider_entry in [false, true] {
         let expected_mime = if provider_entry {
@@ -2005,13 +2001,13 @@ fn test_managed_public_handoffs_deliver_admission_and_complete() {
         };
         let supervisor = OperationManager::new(ManagerOptions::default()).unwrap();
         let max_bytes = qubit_mime::MimeConfig::default().max_buffer_size();
-        let engine_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let engine_calls = Arc::new(Atomic::<usize>::new(0));
         let calls_for_engine = Arc::clone(&engine_calls);
         let runtime = Arc::new(ManagedInferenceRuntime::with_engine(
             supervisor.clone(),
             max_bytes,
             Box::new(move |_| {
-                calls_for_engine.fetch_add(1, Ordering::SeqCst);
+                let _ = calls_for_engine.seq_cst().fetch_add(1);
                 Ok(Some("application/x-managed-delivered".to_owned()))
             }),
             Box::new(|| {}),
@@ -2051,15 +2047,15 @@ fn test_managed_public_handoffs_deliver_admission_and_complete() {
             .unwrap(),
             OperationOutcome::Succeeded(Some(ref mime)) if mime == expected_mime
         ));
-        assert_eq!(usize::from(!provider_entry), engine_calls.load(Ordering::SeqCst));
+        assert_eq!(usize::from(!provider_entry), engine_calls.load_seq_cst());
         assert_eq!(0, runtime.snapshot().reserved_bytes);
-        assert_eq!(0, runtime.active_requests.load(Ordering::SeqCst));
+        assert_eq!(0, runtime.active_requests.load_seq_cst());
         if provider_entry {
-            assert_eq!(2, observations.opens.load(Ordering::SeqCst));
-            assert!(observations.read_bytes.load(Ordering::SeqCst) > 0);
+            assert_eq!(2, observations.opens.load_seq_cst());
+            assert!(observations.read_bytes.load_seq_cst() > 0);
         } else {
-            assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-            assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
+            assert_eq!(0, observations.opens.load_seq_cst());
+            assert_eq!(0, observations.read_bytes.load_seq_cst());
         }
         let report = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(5));
         assert!(report.worker_stopped);
@@ -2068,7 +2064,6 @@ fn test_managed_public_handoffs_deliver_admission_and_complete() {
 
 #[test]
 fn test_managed_public_handoffs_cancel_before_child_body_starts() {
-    use std::sync::atomic::Ordering;
 
     for provider_entry in [false, true] {
         let mut manager_options = ManagerOptions::default();
@@ -2111,7 +2106,7 @@ fn test_managed_public_handoffs_cancel_before_child_body_starts() {
                 let report = request_runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::from_secs(5));
                 assert!(report.worker_stopped);
                 assert_eq!(0, request_runtime.snapshot().reserved_bytes);
-                assert_eq!(0, request_runtime.active_requests.load(Ordering::SeqCst));
+                assert_eq!(0, request_runtime.active_requests.load_seq_cst());
                 drop(detection);
                 Ok::<_, MimeError>(())
             })
@@ -2127,8 +2122,8 @@ fn test_managed_public_handoffs_cancel_before_child_body_starts() {
             OperationOutcome::Succeeded(())
         ));
         assert!(runtime.tasks.lock().unwrap().is_empty());
-        assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-        assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
+        assert_eq!(0, observations.opens.load_seq_cst());
+        assert_eq!(0, observations.read_bytes.load_seq_cst());
     }
 }
 
@@ -2228,8 +2223,8 @@ fn test_single_executor_blocked_handoff_returns_stop_without_provider_io() {
                 }
             };
             assert!(result.is_err());
-            assert_eq!(0, observations.opens.load(std::sync::atomic::Ordering::Acquire));
-            assert_eq!(0, observations.read_bytes.load(std::sync::atomic::Ordering::Acquire));
+            assert_eq!(0, observations.opens.load());
+            assert_eq!(0, observations.read_bytes.load());
             assert_eq!(0, runtime.snapshot().reserved_bytes);
             drop(detection);
             if worker_fault {
@@ -2287,7 +2282,7 @@ fn test_scope_less_bytes_cancel_releases_blocked_handoff_before_executor_resumes
     assert!(report.worker_stopped);
     assert_eq!(1, report.admission.snapshot.active_operations);
     assert_eq!(0, runtime.snapshot().reserved_bytes);
-    assert_eq!(0, runtime.active_requests.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(0, runtime.active_requests.load());
     assert!(matches!(detection.as_mut().poll(&mut context), Poll::Ready(Err(_))));
     drop(detection);
 
@@ -2313,18 +2308,17 @@ fn test_scope_less_bytes_cancel_releases_blocked_handoff_before_executor_resumes
 
 #[test]
 fn test_scope_less_provider_cancel_releases_blocked_handoff_before_provider_io() {
-    use std::sync::atomic::Ordering;
 
     let mut options = ManagerOptions::default();
     options.async_executor.worker_count = 1;
     let supervisor = OperationManager::new(options).unwrap();
-    let infer_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let infer_calls = Arc::new(Atomic::<usize>::new(0));
     let infer_calls_for_engine = Arc::clone(&infer_calls);
     let runtime = Arc::new(ManagedInferenceRuntime::with_engine(
         supervisor.clone(),
         qubit_mime::MimeConfig::default().max_buffer_size(),
         Box::new(move |_| {
-            infer_calls_for_engine.fetch_add(1, Ordering::SeqCst);
+            let _ = infer_calls_for_engine.seq_cst().fetch_add(1);
             Ok(Some("application/x-never".to_owned()))
         }),
         Box::new(|| {}),
@@ -2366,11 +2360,11 @@ fn test_scope_less_provider_cancel_releases_blocked_handoff_before_provider_io()
     assert!(report.worker_stopped);
     assert_eq!(1, report.admission.snapshot.active_operations);
     assert_eq!(0, runtime.snapshot().reserved_bytes);
-    assert_eq!(0, runtime.active_requests.load(Ordering::Acquire));
+    assert_eq!(0, runtime.active_requests.load());
     assert!(matches!(detection.as_mut().poll(&mut context), Poll::Ready(Err(_))));
-    assert_eq!(0, observations.opens.load(Ordering::SeqCst));
-    assert_eq!(0, observations.read_bytes.load(Ordering::SeqCst));
-    assert_eq!(0, infer_calls.load(Ordering::SeqCst));
+    assert_eq!(0, observations.opens.load_seq_cst());
+    assert_eq!(0, observations.read_bytes.load_seq_cst());
+    assert_eq!(0, infer_calls.load_seq_cst());
     drop(detection);
 
     release_tx.send(()).unwrap();
@@ -2440,7 +2434,7 @@ fn test_settlement_observer_preserves_immediate_ready() {
 fn test_settlement_observer_notifies_once_on_pending() {
     let (observer_tx, observer_rx) = mpsc::sync_channel(1);
     let mut observer = Some(observer_tx);
-    let caller_wake_count = Arc::new(CountWake(AtomicUsize::new(0)));
+    let caller_wake_count = Arc::new(CountWake(Atomic::<usize>::new(0)));
     let caller_waker = Waker::from(Arc::clone(&caller_wake_count));
     let mut polls = 0;
     let mut settlement = std::pin::pin!(std::future::poll_fn(move |context| {
@@ -2464,7 +2458,7 @@ fn test_settlement_observer_notifies_once_on_pending() {
         assert!(observer_rx.try_recv().is_err());
     }
 
-    assert_eq!(caller_wake_count.0.load(Ordering::SeqCst), 3);
+    assert_eq!(caller_wake_count.0.load_seq_cst(), 3);
 }
 
 #[test]
@@ -2718,18 +2712,16 @@ fn test_provider_length_error_drops_input_before_settling_admission() {
         state: Arc<super::super::task_state::TaskState>,
         started: std::sync::mpsc::SyncSender<()>,
         release: std::sync::mpsc::Receiver<()>,
-        observed_bytes: Arc<std::sync::atomic::AtomicUsize>,
-        observed_released: Arc<std::sync::atomic::AtomicBool>,
+        observed_bytes: Arc<Atomic<usize>>,
+        observed_released: Arc<Atomic<bool>>,
     }
     impl Drop for DropObservedLengthInput {
         fn drop(&mut self) {
             self.observed_bytes.store(
                 self.runtime.snapshot().reserved_bytes,
-                std::sync::atomic::Ordering::Release,
             );
             self.observed_released.store(
                 self.state.wait_released_blocking(Duration::ZERO),
-                std::sync::atomic::Ordering::Release,
             );
             self.started.send(()).unwrap();
             self.release
@@ -2753,8 +2745,8 @@ fn test_provider_length_error_drops_input_before_settling_admission() {
     let runtime = borrowed_test_runtime(8);
     let admission = runtime.reserve_for_provider(None, 4).unwrap();
     let state = Arc::clone(&admission.state);
-    let observed_bytes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let observed_released = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let observed_bytes = Arc::new(Atomic::<usize>::new(0));
+    let observed_released = Arc::new(Atomic::<bool>::new(true));
     let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
     let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
     let detect_runtime = Arc::clone(&runtime);
@@ -2775,8 +2767,8 @@ fn test_provider_length_error_drops_input_before_settling_admission() {
     });
 
     let drop_started = started_rx.recv_timeout(Duration::from_secs(2)).is_ok();
-    let bytes_during_drop = observed_bytes.load(std::sync::atomic::Ordering::Acquire);
-    let released_during_drop = observed_released.load(std::sync::atomic::Ordering::Acquire);
+    let bytes_during_drop = observed_bytes.load();
+    let released_during_drop = observed_released.load();
     let _ = release_tx.send(());
     let result = crate::tests::internal::bridge_wait::join_before(
         detect,
@@ -2795,7 +2787,7 @@ fn test_provider_length_error_drops_input_before_settling_admission() {
     );
     assert!(state.wait_released_blocking(Duration::ZERO));
     assert_eq!(0, runtime.snapshot().reserved_bytes);
-    assert_eq!(0, runtime.active_requests.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(0, runtime.active_requests.load());
     let _ = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2));
 }
 
@@ -2926,15 +2918,14 @@ fn test_provider_input_drops_before_first_setup_poll_releases_admission() {
         .as_async()
         .try_submit(OperationOptions::default(), move |scope| async move {
             let admission = operation_runtime.reserve_for_provider(None, 4)?;
-            let observed_bytes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let observed_bytes = Arc::new(Atomic::<usize>::new(0));
             let runtime_for_drop = Arc::clone(&operation_runtime);
             let observed_bytes_for_drop = Arc::clone(&observed_bytes);
             let (reader, session_drops, session_reads) =
                 crate::tests::internal::random_access_session_tests::opened_async_session_for_managed_setup_test(
                     move || {
-                        observed_bytes_for_drop.store(
+                        observed_bytes_for_drop.store_seq_cst(
                             runtime_for_drop.snapshot().reserved_bytes,
-                            std::sync::atomic::Ordering::SeqCst,
                         );
                     },
                 );
@@ -2943,8 +2934,8 @@ fn test_provider_input_drops_before_first_setup_poll_releases_admission() {
                 operation_runtime.detect_async_input_admitted(&scope, admission, input, map_provider_test_error);
             let _ = operation_runtime.shutdown_blocking(ShutdownMode::Cancel, Duration::ZERO);
             drop(detection);
-            assert_eq!(4, observed_bytes.load(std::sync::atomic::Ordering::SeqCst));
-            assert_eq!(1, session_drops.load(std::sync::atomic::Ordering::SeqCst));
+            assert_eq!(4, observed_bytes.load_seq_cst());
+            assert_eq!(1, session_drops.load_seq_cst());
             assert!(session_reads.lock().unwrap().is_empty());
             assert_eq!(0, operation_runtime.snapshot().reserved_bytes);
             Ok::<_, MimeError>(())
@@ -2970,18 +2961,16 @@ fn test_provider_input_drops_before_begin_rejection_releases_admission() {
     struct DropObservedInput {
         runtime: Arc<ManagedInferenceRuntime>,
         state: Arc<super::super::task_state::TaskState>,
-        observed_bytes: Arc<std::sync::atomic::AtomicUsize>,
-        observed_released: Arc<std::sync::atomic::AtomicBool>,
+        observed_bytes: Arc<Atomic<usize>>,
+        observed_released: Arc<Atomic<bool>>,
     }
     impl Drop for DropObservedInput {
         fn drop(&mut self) {
             self.observed_bytes.store(
                 self.runtime.snapshot().reserved_bytes,
-                std::sync::atomic::Ordering::Release,
             );
             self.observed_released.store(
                 self.state.wait_released_blocking(Duration::ZERO),
-                std::sync::atomic::Ordering::Release,
             );
         }
     }
@@ -3003,8 +2992,8 @@ fn test_provider_input_drops_before_begin_rejection_releases_admission() {
     let admission = runtime.reserve_for_provider(None, 4).unwrap();
     let state = Arc::clone(&admission.state);
     state.request_stop();
-    let observed_bytes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let observed_released = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let observed_bytes = Arc::new(Atomic::<usize>::new(0));
+    let observed_released = Arc::new(Atomic::<bool>::new(true));
     let result = crate::tests::internal::bridge_wait::poll_before(
         runtime.detect_async_input_admitted_test(
             admission,
@@ -3021,8 +3010,8 @@ fn test_provider_input_drops_before_begin_rejection_releases_admission() {
         Duration::from_secs(2),
     );
     assert!(result.is_err());
-    assert_eq!(4, observed_bytes.load(std::sync::atomic::Ordering::Acquire));
-    assert!(!observed_released.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(4, observed_bytes.load());
+    assert!(!observed_released.load());
     assert!(state.wait_released_blocking(Duration::ZERO));
     assert_eq!(0, runtime.snapshot().reserved_bytes);
     let _ = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2));
@@ -3033,19 +3022,17 @@ fn test_provider_input_drops_before_dispatch_rejection_releases_admission() {
     struct DropObservedInput {
         runtime: Arc<ManagedInferenceRuntime>,
         state: Arc<super::super::task_state::TaskState>,
-        observed_bytes: Arc<std::sync::atomic::AtomicUsize>,
-        observed_released: Arc<std::sync::atomic::AtomicBool>,
+        observed_bytes: Arc<Atomic<usize>>,
+        observed_released: Arc<Atomic<bool>>,
         close_gate_on_length: bool,
     }
     impl Drop for DropObservedInput {
         fn drop(&mut self) {
             self.observed_bytes.store(
                 self.runtime.snapshot().reserved_bytes,
-                std::sync::atomic::Ordering::Release,
             );
             self.observed_released.store(
                 self.state.wait_released_blocking(Duration::ZERO),
-                std::sync::atomic::Ordering::Release,
             );
         }
     }
@@ -3072,8 +3059,8 @@ fn test_provider_input_drops_before_dispatch_rejection_releases_admission() {
         }
         let admission = runtime.reserve_for_provider(None, 4).unwrap();
         let state = Arc::clone(&admission.state);
-        let observed_bytes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let observed_released = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let observed_bytes = Arc::new(Atomic::<usize>::new(0));
+        let observed_released = Arc::new(Atomic::<bool>::new(true));
         let result = crate::tests::internal::bridge_wait::poll_before(
             runtime.detect_async_input_admitted_test(
                 admission,
@@ -3091,8 +3078,8 @@ fn test_provider_input_drops_before_dispatch_rejection_releases_admission() {
             Duration::from_secs(2),
         );
         assert!(result.is_err());
-        assert_eq!(4, observed_bytes.load(std::sync::atomic::Ordering::Acquire));
-        assert!(!observed_released.load(std::sync::atomic::Ordering::Acquire));
+        assert_eq!(4, observed_bytes.load());
+        assert!(!observed_released.load());
         assert!(state.wait_released_blocking(Duration::ZERO));
         assert_eq!(0, runtime.snapshot().reserved_bytes);
         let _ = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2));
@@ -3275,7 +3262,7 @@ fn test_provider_driver_panic_teardown_closes_bridge_and_marks_io_unconfirmed() 
             .request_resource_owner()
             .expect("provider driver admission must retain a request resource owner");
         let bridge = crate::internal::async_sample_bridge::AsyncSampleBridge::new(4);
-        let io_in_flight = Arc::new(AtomicBool::new(pending_io));
+        let io_in_flight = Arc::new(Atomic::<bool>::new(pending_io));
         let guard = ProviderDriverGuard::new_with_io_status(
             PanickingInput,
             bridge.driver(),
@@ -3356,7 +3343,7 @@ fn test_provider_driver_panic_after_real_pending_io_preserves_result_and_capacit
     admission.require_provider_driver();
     let state = Arc::clone(&admission.state);
     let bridge = crate::internal::async_sample_bridge::AsyncSampleBridge::new(1);
-    let provider_pending = Arc::new(AtomicBool::new(false));
+    let provider_pending = Arc::new(Atomic::<bool>::new(false));
     let provider = crate::tests::internal::provider_input_fixture::ProviderFileSystemSpi::new(vec![b'x'])
         .with_range()
         .with_pending_first_async_read(Arc::clone(&provider_pending));
@@ -3368,7 +3355,7 @@ fn test_provider_driver_panic_after_real_pending_io_preserves_result_and_capacit
         1,
     );
     let io_in_flight = input.io_in_flight();
-    assert!(!io_in_flight.load(Ordering::Acquire));
+    assert!(!io_in_flight.load());
     let mut guard = ProviderDriverGuard::new_with_io_status(
         PanickingDropInput(input),
         bridge.driver(),
@@ -3386,7 +3373,7 @@ fn test_provider_driver_panic_after_real_pending_io_preserves_result_and_capacit
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     loop {
         let poll = read.as_mut().poll(&mut context);
-        if provider_pending.load(Ordering::SeqCst) {
+        if provider_pending.load_seq_cst() {
             assert!(poll.is_pending(), "the real Provider read must remain Pending");
             break;
         }
@@ -3400,7 +3387,7 @@ fn test_provider_driver_panic_after_real_pending_io_preserves_result_and_capacit
         );
         std::thread::yield_now();
     }
-    assert!(io_in_flight.load(Ordering::Acquire));
+    assert!(io_in_flight.load());
 
     state.finish_business(
         Err(MimeError::detector_backend("magika", "injected business result")),
@@ -3442,13 +3429,13 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
             self.0.unpark();
         }
     }
-    struct CountedInput(Arc<std::sync::atomic::AtomicUsize>);
+    struct CountedInput(Arc<Atomic<usize>>);
     impl magika::AsyncInput for CountedInput {
         fn length(&self) -> impl Future<Output = Result<u64, magika::Error>> {
             std::future::ready(Ok(1))
         }
         fn read_at(&mut self, buffer: &mut [u8], _offset: u64) -> impl Future<Output = Result<(), magika::Error>> {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
             buffer[0] = b'x';
             std::future::ready(Ok(()))
         }
@@ -3458,7 +3445,7 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
     let inference_gate_worker = Arc::clone(&inference_gate);
     let (inference_started_tx, inference_started_rx) = mpsc::sync_channel(1);
     let (worker_tx, worker_rx) = mpsc::sync_channel(1);
-    let worker_signaled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_signaled = Arc::new(Atomic::<bool>::new(false));
     let callback_signaled = Arc::clone(&worker_signaled);
     let worker_gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
     let callback_gate = Arc::clone(&worker_gate);
@@ -3475,7 +3462,7 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
             Ok(None)
         }),
         Box::new(move || {
-            if !callback_signaled.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            if !callback_signaled.seq_cst().swap(true) {
                 worker_tx.send(()).unwrap();
                 let (lock, changed) = &*callback_gate;
                 let mut released = lock.lock().unwrap();
@@ -3504,7 +3491,7 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
         std::thread::park_timeout(Duration::from_millis(1));
     }
 
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reads = Arc::new(Atomic::<usize>::new(0));
     let second_admission = runtime.reserve_for_provider(None, 8).unwrap();
     let second_runtime = Arc::clone(&runtime);
     let second_reads = Arc::clone(&reads);
@@ -3514,7 +3501,7 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
             .await
     });
     assert!(second.as_mut().poll(&mut context).is_pending());
-    assert_eq!(0, reads.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, reads.load_seq_cst());
     let states = runtime.tasks.lock().unwrap().clone();
     assert_eq!(2, states.len());
     drop(second);
@@ -3535,9 +3522,9 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
     for state in states {
         assert!(state.wait_released_blocking(Duration::from_secs(2)));
     }
-    assert_eq!(0, reads.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, reads.load_seq_cst());
     assert!(runtime.byte_budget.try_acquire(8).is_some());
-    let success_reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let success_reads = Arc::new(Atomic::<usize>::new(0));
     let success_admission = runtime.reserve_for_provider(None, 8).unwrap();
     let success_runtime = Arc::clone(&runtime);
     let success_input = Arc::clone(&success_reads);
@@ -3563,7 +3550,7 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
         );
         std::thread::park_timeout(Duration::from_millis(1));
     }
-    assert_eq!(1, success_reads.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(1, success_reads.load_seq_cst());
     let report = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2));
     assert!(report.worker_stopped);
     assert!(report.admission.snapshot.active_operations == 0);
@@ -4009,13 +3996,13 @@ fn test_cancel_admitted_provider_does_not_submit_model_job() {
         }
     }
 
-    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls = Arc::new(Atomic::<usize>::new(0));
     let engine_calls = Arc::clone(&calls);
     let runtime = Arc::new(ManagedInferenceRuntime::with_engine(
         OperationManager::new(ManagerOptions::default()).unwrap(),
         8,
         Box::new(move |_| {
-            engine_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = engine_calls.seq_cst().fetch_add(1);
             Ok(None)
         }),
         Box::new(|| {}),
@@ -4061,7 +4048,7 @@ fn test_cancel_admitted_provider_does_not_submit_model_job() {
         Duration::from_secs(2),
     );
     assert!(report.worker_stopped);
-    assert_eq!(0, calls.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(0, calls.load_seq_cst());
 }
 
 #[test]
@@ -4126,10 +4113,10 @@ fn test_worker_panic_wakes_pending_provider_io_before_delivery() {
             .try_submit(OperationOptions::default(), move |scope| async move {
                 let mut admission = provider_runtime.reserve_for_provider(Some(&scope), 1)?;
                 provider_state_tx.send(admission.task_state()).unwrap();
-                let io_in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let io_in_flight = Arc::new(Atomic::<bool>::new(false));
                 let io_for_future = Arc::clone(&io_in_flight);
                 let pending_io = std::future::poll_fn(move |_| {
-                    io_for_future.store(true, std::sync::atomic::Ordering::Release);
+                    io_for_future.store(true);
                     let _ = provider_started_tx.try_send(());
                     Poll::<()>::Pending
                 });
@@ -4443,7 +4430,7 @@ fn test_normal_worker_result_survives_panicking_waiter_and_releases_capacity() {
         .recv_timeout(Duration::from_secs(2))
         .expect("first inference must enter the engine");
     let state = runtime.tasks.lock().unwrap()[0].clone();
-    let normal_wake = Arc::new(CountWake(AtomicUsize::new(0)));
+    let normal_wake = Arc::new(CountWake(Atomic::<usize>::new(0)));
     for waker in [Waker::from(Arc::new(PanicWake)), Waker::from(Arc::clone(&normal_wake))] {
         let mut context = Context::from_waker(&waker);
         assert!(state.poll_stop_requested(&mut context).is_pending());
@@ -4457,7 +4444,7 @@ fn test_normal_worker_result_survives_panicking_waiter_and_releases_capacity() {
     );
     assert_eq!(Some("text/plain"), first_result.unwrap().as_deref());
     assert!(
-        normal_wake.0.load(Ordering::SeqCst) > 0,
+        normal_wake.0.load_seq_cst() > 0,
         "ordinary result waiter must be notified"
     );
     assert_eq!(
@@ -4481,14 +4468,14 @@ fn test_normal_worker_result_survives_panicking_waiter_and_releases_capacity() {
 
 #[test]
 fn test_worker_panic_faults_runtime_and_settles_queued_bridge() {
-    struct PanickingPayload(Arc<AtomicUsize>);
+    struct PanickingPayload(Arc<Atomic<usize>>);
     impl Drop for PanickingPayload {
         fn drop(&mut self) {
-            self.0.fetch_add(1, Ordering::SeqCst);
+            let _ = self.0.seq_cst().fetch_add(1);
             panic!("payload destructor panic");
         }
     }
-    let payload_drops = Arc::new(AtomicUsize::new(0));
+    let payload_drops = Arc::new(Atomic::<usize>::new(0));
     let worker_payload_drops = Arc::clone(&payload_drops);
     let supervisor = OperationManager::new(ManagerOptions::default()).unwrap();
     let (entered_tx, entered_rx) = mpsc::channel();
@@ -4531,7 +4518,7 @@ fn test_worker_panic_faults_runtime_and_settles_queued_bridge() {
 
     // A faulty external notification must not prevent later waiters from
     // being notified during worker fault settlement.
-    let normal_wake = Arc::new(CountWake(AtomicUsize::new(0)));
+    let normal_wake = Arc::new(CountWake(Atomic::<usize>::new(0)));
     for waker in [Waker::from(Arc::new(PanicWake)), Waker::from(Arc::clone(&normal_wake))] {
         let mut context = Context::from_waker(&waker);
         assert!(states[0].poll_stop_requested(&mut context).is_pending());
@@ -4539,9 +4526,9 @@ fn test_worker_panic_faults_runtime_and_settles_queued_bridge() {
 
     panic_tx.send(()).unwrap();
     assert!(states[0].wait_worker_done_blocking(Duration::from_secs(2)));
-    assert!(payload_drops.load(Ordering::SeqCst) >= 1);
+    assert!(payload_drops.load_seq_cst() >= 1);
     assert!(
-        normal_wake.0.load(Ordering::SeqCst) > 0,
+        normal_wake.0.load_seq_cst() > 0,
         "ordinary waiter must be notified after panic"
     );
     assert!(states[1].wait_worker_done_blocking(Duration::from_secs(2)));
@@ -4830,7 +4817,7 @@ fn test_first_receive_gate_delivers_two_admitted_jobs_and_rejects_third() {
         second_state.inner.lock().unwrap().business
     );
     assert_eq!(0, runtime.snapshot().reserved_bytes);
-    assert_eq!(0, runtime.active_requests.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(0, runtime.active_requests.load());
     assert!(
         runtime
             .shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2))
@@ -4840,11 +4827,11 @@ fn test_first_receive_gate_delivers_two_admitted_jobs_and_rejects_third() {
 
 #[test]
 fn test_receiver_disconnect_settles_undelivered_dispatch() {
-    struct DriverInput(Arc<std::sync::atomic::AtomicBool>);
+    struct DriverInput(Arc<Atomic<bool>>);
 
     impl Drop for DriverInput {
         fn drop(&mut self) {
-            self.0.store(true, std::sync::atomic::Ordering::Release);
+            self.0.store(true);
         }
     }
 
@@ -4862,7 +4849,7 @@ fn test_receiver_disconnect_settles_undelivered_dispatch() {
     let admission = runtime.reserve_request(None, 4).unwrap();
     let state = Arc::clone(&admission.state);
     let bridge = crate::internal::async_sample_bridge::AsyncSampleBridge::new(4);
-    let input_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let input_dropped = Arc::new(Atomic::<bool>::new(false));
     let driver = ProviderDriverGuard::new(
         DriverInput(Arc::clone(&input_dropped)),
         bridge.driver(),
@@ -4899,7 +4886,7 @@ fn test_receiver_disconnect_settles_undelivered_dispatch() {
         matches!(Pin::as_mut(&mut closed).poll(&mut context), Poll::Ready(())),
         "disconnected bridge should resolve closed() to Ready(())"
     );
-    assert!(!input_dropped.load(std::sync::atomic::Ordering::Acquire));
+    assert!(!input_dropped.load());
     {
         let inner = state.inner.lock().unwrap();
         assert_eq!(Some(qubit_operation::ChildOutcomeKind::Failed), inner.business);
@@ -4907,7 +4894,7 @@ fn test_receiver_disconnect_settles_undelivered_dispatch() {
     }
     assert!(!state.wait_released_blocking(Duration::ZERO));
     drop(driver);
-    assert!(input_dropped.load(std::sync::atomic::Ordering::Acquire));
+    assert!(input_dropped.load());
     assert!(state.wait_released_blocking(Duration::from_secs(2)));
     assert_eq!(0, runtime.snapshot().reserved_bytes);
     assert_eq!(0, runtime.snapshot().admitted_not_started);
@@ -4923,18 +4910,17 @@ fn test_rejected_bytes_drop_before_worker_release_is_published() {
         runtime: Arc<ManagedInferenceRuntime>,
         started: std::sync::mpsc::SyncSender<()>,
         release: std::sync::mpsc::Receiver<()>,
-        observed_released: Arc<std::sync::atomic::AtomicBool>,
-        observed_bytes: Arc<std::sync::atomic::AtomicUsize>,
+        observed_released: Arc<Atomic<bool>>,
+        observed_bytes: Arc<Atomic<usize>>,
     }
     impl Drop for DropOrderProbe {
         fn drop(&mut self) {
             let released = self.state.wait_released_blocking(Duration::ZERO);
             self.observed_bytes.store(
                 self.runtime.snapshot().reserved_bytes,
-                std::sync::atomic::Ordering::Release,
             );
             self.observed_released
-                .store(released, std::sync::atomic::Ordering::Release);
+                .store(released);
             self.started.send(()).unwrap();
             self.release
                 .recv_timeout(Duration::from_secs(2))
@@ -4951,8 +4937,8 @@ fn test_rejected_bytes_drop_before_worker_release_is_published() {
     let admission = runtime.reserve_request(None, 1).unwrap();
     runtime.admission_gate.lock().unwrap().cancelling = true;
     let state = Arc::clone(&admission.state);
-    let observed_released = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let observed_bytes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed_released = Arc::new(Atomic::<bool>::new(false));
+    let observed_bytes = Arc::new(Atomic::<usize>::new(0));
     let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
     let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
     let dispatch_runtime = Arc::clone(&runtime);
@@ -4976,8 +4962,8 @@ fn test_rejected_bytes_drop_before_worker_release_is_published() {
         )
     });
     let drop_started = started_rx.recv_timeout(Duration::from_secs(2)).is_ok();
-    let bytes_during_drop = observed_bytes.load(std::sync::atomic::Ordering::Acquire);
-    let released_during_drop = observed_released.load(std::sync::atomic::Ordering::Acquire);
+    let bytes_during_drop = observed_bytes.load();
+    let released_during_drop = observed_released.load();
     let bytes_before_release = runtime.snapshot().reserved_bytes;
     let _ = release_tx.send(());
     let dispatch_result = crate::tests::internal::bridge_wait::join_before(
@@ -5002,13 +4988,13 @@ fn test_scope_less_scope_registration_rejection_drops_payload_before_release() {
         state: Arc<super::super::task_state::TaskState>,
         started: std::sync::mpsc::SyncSender<()>,
         release: std::sync::mpsc::Receiver<()>,
-        observed: Arc<std::sync::atomic::AtomicBool>,
+        observed: Arc<Atomic<bool>>,
     }
     impl Drop for DropOrderProbe {
         fn drop(&mut self) {
             let held =
                 self.runtime.snapshot().reserved_bytes == 4 && !self.state.wait_released_blocking(Duration::ZERO);
-            self.observed.store(held, std::sync::atomic::Ordering::Release);
+            self.observed.store(held);
             self.started.send(()).unwrap();
             self.release
                 .recv_timeout(Duration::from_secs(2))
@@ -5019,7 +5005,7 @@ fn test_scope_less_scope_registration_rejection_drops_payload_before_release() {
     let runtime = borrowed_test_runtime(8);
     let admission = runtime.reserve_for_provider(None, 4).unwrap();
     let state = Arc::clone(&admission.state);
-    let observed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let observed = Arc::new(Atomic::<bool>::new(false));
     let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
     let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
     let submit_runtime = Arc::clone(&runtime);
@@ -5051,7 +5037,7 @@ fn test_scope_less_scope_registration_rejection_drops_payload_before_release() {
         )
     });
     let drop_started = started_rx.recv_timeout(Duration::from_secs(2)).is_ok();
-    let held_during_drop = observed.load(std::sync::atomic::Ordering::Acquire);
+    let held_during_drop = observed.load();
     let bytes_before_release = runtime.snapshot().reserved_bytes;
     let _ = release_tx.send(());
     let submit_result = crate::tests::internal::bridge_wait::join_before(
@@ -5129,7 +5115,7 @@ fn test_shutdown_timeout_observes_joinable_worker_while_admission_is_held() {
 #[test]
 fn test_worker_panic_payload_drops_after_worker_report_and_unlock() {
     let runtime_ref = Arc::new(Mutex::new(None));
-    let observed_updated_state = Arc::new(AtomicBool::new(false));
+    let observed_updated_state = Arc::new(Atomic::<bool>::new(false));
     let worker_runtime_ref = Arc::clone(&runtime_ref);
     let worker_observed = Arc::clone(&observed_updated_state);
     let (entered_tx, entered_rx) = mpsc::channel();
@@ -5161,7 +5147,7 @@ fn test_worker_panic_payload_drops_after_worker_report_and_unlock() {
     assert!(report.worker_stopped);
     assert!(report.worker_panicked);
     assert!(
-        observed_updated_state.load(Ordering::SeqCst),
+        observed_updated_state.load_seq_cst(),
         "panic payload destructor must observe updated report with the worker mutex unlocked"
     );
 }

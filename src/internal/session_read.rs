@@ -8,10 +8,9 @@
 
 //! Exact reads from Magika's opened random-access sessions.
 
+use qubit_atomic::Atomic;
 use std::future::Future;
 use std::io;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 use std::task::Poll;
 
 use magika::Result as MagikaResult;
@@ -145,7 +144,7 @@ async fn read_async_at_retry(
     output: &mut [u8],
     should_stop: &impl Fn() -> bool,
     completed_steps: &mut usize,
-    io_in_flight: Option<&AtomicBool>,
+    io_in_flight: Option<&Atomic<bool>>,
 ) -> io::Result<usize> {
     let mut retries = 0;
     loop {
@@ -155,12 +154,12 @@ async fn read_async_at_retry(
         let mut read = std::pin::pin!(reader.read_at(offset, output));
         let result = std::future::poll_fn(|context| {
             if let Some(io_in_flight) = io_in_flight {
-                io_in_flight.store(true, Ordering::Release);
+                io_in_flight.store(true);
             }
             match read.as_mut().poll(context) {
                 Poll::Ready(result) => {
                     if let Some(io_in_flight) = io_in_flight {
-                        io_in_flight.store(false, Ordering::Release);
+                        io_in_flight.store(false);
                     }
                     *completed_steps += 1;
                     Poll::Ready(result)

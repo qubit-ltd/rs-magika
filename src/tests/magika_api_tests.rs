@@ -80,7 +80,7 @@ fn test_public_sync_provider_path_hook_uses_random_access_session() {
 
     assert_eq!(vec!["text/x-python"], candidates);
     assert!(additional_content.is_none());
-    assert!(observations.opens.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert!(observations.opens.load_seq_cst() > 0);
     let report = detector.shutdown_blocking(ShutdownMode::Drain, std::time::Duration::from_secs(5));
     assert!(report.worker_stopped);
 }
@@ -101,7 +101,7 @@ fn test_public_async_provider_path_hook_completes_operation_child() {
 
     assert_eq!(vec!["text/x-python"], candidates);
     assert!(additional_content.is_none());
-    assert!(observations.opens.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert!(observations.opens.load_seq_cst() > 0);
     let report = detector.shutdown_blocking(ShutdownMode::Drain, std::time::Duration::from_secs(5));
     assert!(report.worker_stopped);
 }
@@ -119,7 +119,7 @@ fn test_public_sync_provider_path_reports_conditional_open_failure() {
     let error = MimeDetectorBackend::guess_from_provider_path(&detector, &file_system, &path, 4096)
         .expect_err("a failed conditional open should be reported");
     assert!(error.to_string().contains("configured conditional read failure"));
-    assert!(observations.opens.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert!(observations.opens.load_seq_cst() > 0);
     assert!(
         detector
             .shutdown_blocking(ShutdownMode::Drain, std::time::Duration::from_secs(5))
@@ -143,7 +143,7 @@ fn test_public_async_provider_path_reports_conditional_open_failure() {
     )
     .expect_err("a failed conditional open should be reported");
     assert!(error.to_string().contains("configured conditional read failure"));
-    assert!(observations.opens.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert!(observations.opens.load_seq_cst() > 0);
     assert!(
         detector
             .shutdown_blocking(ShutdownMode::Drain, std::time::Duration::from_secs(5))
@@ -206,7 +206,7 @@ fn test_public_managed_provider_path_hook_settles_operation_child() {
         matches!(outcome, OperationOutcome::Succeeded(Some(ref mime)) if mime == "text/x-python"),
         "managed provider hook returned {outcome:?}"
     );
-    assert!(observations.opens.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert!(observations.opens.load_seq_cst() > 0);
     assert!(block_on(operation.wait_settlement(), "managed provider operation settlement").all_released());
     let report = detector.shutdown_blocking(ShutdownMode::Drain, std::time::Duration::from_secs(5));
     assert!(report.worker_stopped);

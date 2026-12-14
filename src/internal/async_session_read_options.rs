@@ -8,6 +8,8 @@
 
 //! Configuration for one asynchronous session read.
 
+use qubit_atomic::Atomic;
+
 /// Segmentation, cancellation, and in-flight state for an asynchronous read.
 ///
 /// # Type Parameters
@@ -23,5 +25,5 @@ pub(crate) struct AsyncSessionReadOptions<'a, Stop> {
     /// poll returns `Pending`; it is cleared when a poll returns `Ready`.
     /// Cooperative yields leave the marker clear. Generic callers may omit
     /// the marker.
-    pub(crate) io_in_flight: Option<&'a std::sync::atomic::AtomicBool>,
+    pub(crate) io_in_flight: Option<&'a Atomic<bool>>,
 }
