@@ -525,12 +525,12 @@ fn register_waker(slot: &mut Option<Waker>, candidate: &mut Option<Waker>) -> Op
 
 #[cfg(test)]
 mod tests {
-    use qubit_atomic::Atomic;
     use std::sync::Arc;
     use std::sync::Weak;
     use std::task::Wake;
     use std::task::Waker;
 
+    use qubit_atomic::Atomic;
     use qubit_operation::ManagerOptions;
     use qubit_operation::OperationManager;
     use qubit_operation::OperationOptions;
@@ -905,9 +905,8 @@ mod tests {
         }
         impl Drop for ReleaseObserver {
             fn drop(&mut self) {
-                self.released.store(
-                    self.state.wait_released_blocking(std::time::Duration::ZERO),
-                );
+                self.released
+                    .store(self.state.wait_released_blocking(std::time::Duration::ZERO));
             }
         }
 
@@ -918,13 +917,11 @@ mod tests {
 
         impl std::task::Wake for WakeAfterRelease {
             fn wake(self: Arc<Self>) {
-                self.observed_active
-                    .store_seq_cst(self.active_requests.load_seq_cst());
+                self.observed_active.store_seq_cst(self.active_requests.load_seq_cst());
             }
 
             fn wake_by_ref(self: &Arc<Self>) {
-                self.observed_active
-                    .store_seq_cst(self.active_requests.load_seq_cst());
+                self.observed_active.store_seq_cst(self.active_requests.load_seq_cst());
             }
         }
 
@@ -1006,9 +1003,8 @@ mod tests {
         }
         impl Drop for ReleaseObserver {
             fn drop(&mut self) {
-                self.released.store(
-                    self.state.wait_released_blocking(std::time::Duration::ZERO),
-                );
+                self.released
+                    .store(self.state.wait_released_blocking(std::time::Duration::ZERO));
             }
         }
 

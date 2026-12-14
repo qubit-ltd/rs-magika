@@ -7,12 +7,12 @@
 // =============================================================================
 //! Asynchronous provider-backed input for Magika feature extraction.
 
-use qubit_atomic::Atomic;
 use std::future::Future;
 use std::sync::Arc;
 
 use magika::AsyncInput;
 use magika::Result as MagikaResult;
+use qubit_atomic::Atomic;
 use qubit_fs::AsyncFileSystem;
 use qubit_fs::Path;
 use qubit_fs::metadata::ResourceVersion;

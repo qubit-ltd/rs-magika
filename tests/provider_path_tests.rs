@@ -327,22 +327,10 @@ fn assert_provider_observations_equal(
     legacy: &crate::support::ProviderObservations,
     managed: &crate::support::ProviderObservations,
 ) {
-    assert_eq!(
-        legacy.stats.load_seq_cst(),
-        managed.stats.load_seq_cst()
-    );
-    assert_eq!(
-        legacy.opens.load_seq_cst(),
-        managed.opens.load_seq_cst()
-    );
-    assert_eq!(
-        legacy.random_opens.load_seq_cst(),
-        managed.random_opens.load_seq_cst()
-    );
-    assert_eq!(
-        legacy.random_reads.load_seq_cst(),
-        managed.random_reads.load_seq_cst()
-    );
+    assert_eq!(legacy.stats.load_seq_cst(), managed.stats.load_seq_cst());
+    assert_eq!(legacy.opens.load_seq_cst(), managed.opens.load_seq_cst());
+    assert_eq!(legacy.random_opens.load_seq_cst(), managed.random_opens.load_seq_cst());
+    assert_eq!(legacy.random_reads.load_seq_cst(), managed.random_reads.load_seq_cst());
     assert_eq!(
         legacy.session_read_lengths.lock().unwrap().as_slice(),
         managed.session_read_lengths.lock().unwrap().as_slice()
@@ -351,10 +339,7 @@ fn assert_provider_observations_equal(
         legacy.session_drops.load_seq_cst(),
         managed.session_drops.load_seq_cst()
     );
-    assert_eq!(
-        legacy.read_bytes.load_seq_cst(),
-        managed.read_bytes.load_seq_cst()
-    );
+    assert_eq!(legacy.read_bytes.load_seq_cst(), managed.read_bytes.load_seq_cst());
     let options = |observations: &crate::support::ProviderObservations| {
         observations
             .options
@@ -2338,10 +2323,7 @@ fn test_provider_read_all_budget_boundaries_across_entry_points() {
         ),
         Err(MimeError::FileSystem(ref error)) if error.kind() == over_budget_kind
     ));
-    assert_eq!(
-        budget,
-        managed_over_limit_observations.read_bytes.load_seq_cst()
-    );
+    assert_eq!(budget, managed_over_limit_observations.read_bytes.load_seq_cst());
     assert_single_full_read_open(&managed_over_limit_observations);
 }
 

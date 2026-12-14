@@ -7,7 +7,6 @@
 // =============================================================================
 
 //! Session-backed Magika adapter contracts without loading the model.
-use qubit_atomic::Atomic;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use std::time::Instant;
 
 use magika::AsyncInput;
 use magika::SyncInput;
+use qubit_atomic::Atomic;
 use qubit_fs::AsyncFileSystem;
 use qubit_fs::FileSystem;
 use qubit_fs::FsResult;
@@ -618,17 +618,11 @@ fn test_async_session_io_marker_tracks_pending_and_ready_provider_poll() {
 
     assert!(future.as_mut().poll(&mut context).is_pending());
     assert!(gate.started(), "provider read must reach its real Pending gate");
-    assert!(
-        io_in_flight.load(),
-        "Pending provider poll must be marked in flight"
-    );
+    assert!(io_in_flight.load(), "Pending provider poll must be marked in flight");
     gate.release();
     block_on(future).expect("released provider read should complete");
     assert_eq!(*b"x", output);
-    assert!(
-        !io_in_flight.load(),
-        "Ready provider poll must clear the marker"
-    );
+    assert!(!io_in_flight.load(), "Ready provider poll must clear the marker");
 }
 
 #[test]
@@ -667,10 +661,7 @@ fn test_async_session_stop_after_cooperative_yield_does_not_start_next_read() {
 
     assert!(future.as_mut().poll(&mut context).is_pending());
     assert_eq!(64, fixture.attempts.load_seq_cst());
-    assert!(
-        !io_in_flight.load(),
-        "cooperative yield must not claim actual I/O"
-    );
+    assert!(!io_in_flight.load(), "cooperative yield must not claim actual I/O");
     stop.store(true);
     assert!(matches!(future.as_mut().poll(&mut context), Poll::Ready(Err(_))));
     assert_eq!(

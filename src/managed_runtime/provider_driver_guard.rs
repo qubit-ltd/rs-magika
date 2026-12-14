@@ -7,8 +7,9 @@
 // =============================================================================
 //! Owns provider sampling resources and reports only confirmed completion.
 
-use qubit_atomic::Atomic;
 use std::sync::Arc;
+
+use qubit_atomic::Atomic;
 
 use crate::internal::AsyncProviderInput;
 #[cfg(test)]
@@ -129,11 +130,7 @@ impl<I> Drop for ProviderDriverGuard<I> {
     /// does not claim that its native operation completed.
     fn drop(&mut self) {
         let already_panicking = std::thread::panicking();
-        if self
-            .io_in_flight
-            .as_ref()
-            .is_some_and(|status| status.load())
-        {
+        if self.io_in_flight.as_ref().is_some_and(|status| status.load()) {
             self.unconfirmed_io.store_relaxed(true);
         }
         // The read future is scoped inside the driver loop and drops before

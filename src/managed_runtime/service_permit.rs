@@ -7,8 +7,9 @@
 // =============================================================================
 //! Runtime-local bounded admission for worker and provider requests.
 
-use qubit_atomic::Atomic;
 use std::sync::Arc;
+
+use qubit_atomic::Atomic;
 
 /// Releases one runtime admission slot when the request's real users finish.
 pub(super) struct ServicePermit {
@@ -44,10 +45,14 @@ impl Drop for ServicePermit {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::Arc;
+
+    use qubit_atomic::Atomic;
+
+    use super::ServicePermit;
 
     #[test]
-    fn bounded_permit_rejects_full_counter_and_reuses_released_slot() {
+    fn test_bounded_permit_rejects_full_counter_and_reuses_released_slot() {
         let active = Arc::new(Atomic::new(usize::MAX - 1));
         let permit = ServicePermit::try_acquire(&active, usize::MAX).unwrap();
         assert_eq!(active.load(), usize::MAX);

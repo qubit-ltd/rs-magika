@@ -523,13 +523,13 @@ fn wake_all(wakers: Vec<Waker>) {
 
 #[cfg(test)]
 mod tests {
-    use qubit_atomic::Atomic;
     use std::sync::Arc;
     use std::sync::Mutex;
     use std::sync::Weak;
     use std::task::Wake;
     use std::task::Waker;
 
+    use qubit_atomic::Atomic;
     use qubit_operation::ChildOutcomeKind;
 
     use super::TaskState;

@@ -7,13 +7,13 @@
 // =============================================================================
 //! Test-only worker construction helpers for managed inference runtime.
 
-use qubit_atomic::Atomic;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::sync::mpsc::SyncSender;
 
 use magika::SyncInput;
+use qubit_atomic::Atomic;
 use qubit_mime::MimeResult;
 use qubit_operation::GroupOptions;
 use qubit_operation::OperationManager;

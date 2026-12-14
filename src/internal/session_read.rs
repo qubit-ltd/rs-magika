@@ -8,12 +8,12 @@
 
 //! Exact reads from Magika's opened random-access sessions.
 
-use qubit_atomic::Atomic;
 use std::future::Future;
 use std::io;
 use std::task::Poll;
 
 use magika::Result as MagikaResult;
+use qubit_atomic::Atomic;
 use qubit_fs::FsResult;
 use qubit_fs::error::FsEffectState;
 use qubit_fs::error::FsError;

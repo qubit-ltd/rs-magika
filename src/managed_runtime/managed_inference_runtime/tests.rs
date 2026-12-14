@@ -6,7 +6,6 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use qubit_atomic::Atomic;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -20,6 +19,7 @@ use std::task::Waker;
 use std::time::Duration;
 
 use magika::Error as MagikaError;
+use qubit_atomic::Atomic;
 use qubit_mime::MimeError;
 use qubit_operation::ChildOutcomeKind;
 use qubit_operation::GroupOptions;
@@ -793,9 +793,7 @@ fn assert_scope_admission_rollback(stopped: bool) {
                 .expect("scope must reject registration");
             let message = format!("{error:?}");
             let no_tasks = request_runtime.tasks.lock().unwrap().is_empty();
-            let active = request_runtime
-                .active_requests
-                .load_seq_cst();
+            let active = request_runtime.active_requests.load_seq_cst();
             let full_budget_returned = request_runtime
                 .reserve_for_provider(None, 8)
                 .map(|permit| {
@@ -880,12 +878,7 @@ fn test_scope_admission_repeated_failures_do_not_accumulate() {
             for _ in 0..32 {
                 assert!(request_runtime.reserve_for_provider(Some(&scope), 8).is_err());
                 assert!(request_runtime.tasks.lock().unwrap().is_empty());
-                assert_eq!(
-                    request_runtime
-                        .active_requests
-                        .load_seq_cst(),
-                    0
-                );
+                assert_eq!(request_runtime.active_requests.load_seq_cst(), 0);
                 drop(
                     request_runtime
                         .byte_budget
@@ -1858,7 +1851,6 @@ fn test_range_driver_closes_bridge_when_cancellation_interrupts_provider_read() 
 
 #[test]
 fn test_managed_public_handoffs_close_without_repolling_caller() {
-
     for provider_entry in [false, true] {
         for worker_fault in [false, true] {
             let mut manager_options = ManagerOptions::default();
@@ -1992,7 +1984,6 @@ fn test_managed_public_handoffs_close_without_repolling_caller() {
 
 #[test]
 fn test_managed_public_handoffs_deliver_admission_and_complete() {
-
     for provider_entry in [false, true] {
         let expected_mime = if provider_entry {
             "text/plain"
@@ -2064,7 +2055,6 @@ fn test_managed_public_handoffs_deliver_admission_and_complete() {
 
 #[test]
 fn test_managed_public_handoffs_cancel_before_child_body_starts() {
-
     for provider_entry in [false, true] {
         let mut manager_options = ManagerOptions::default();
         manager_options.async_executor.worker_count = 1;
@@ -2308,7 +2298,6 @@ fn test_scope_less_bytes_cancel_releases_blocked_handoff_before_executor_resumes
 
 #[test]
 fn test_scope_less_provider_cancel_releases_blocked_handoff_before_provider_io() {
-
     let mut options = ManagerOptions::default();
     options.async_executor.worker_count = 1;
     let supervisor = OperationManager::new(options).unwrap();
@@ -2717,12 +2706,9 @@ fn test_provider_length_error_drops_input_before_settling_admission() {
     }
     impl Drop for DropObservedLengthInput {
         fn drop(&mut self) {
-            self.observed_bytes.store(
-                self.runtime.snapshot().reserved_bytes,
-            );
-            self.observed_released.store(
-                self.state.wait_released_blocking(Duration::ZERO),
-            );
+            self.observed_bytes.store(self.runtime.snapshot().reserved_bytes);
+            self.observed_released
+                .store(self.state.wait_released_blocking(Duration::ZERO));
             self.started.send(()).unwrap();
             self.release
                 .recv_timeout(Duration::from_secs(2))
@@ -2924,9 +2910,7 @@ fn test_provider_input_drops_before_first_setup_poll_releases_admission() {
             let (reader, session_drops, session_reads) =
                 crate::tests::internal::random_access_session_tests::opened_async_session_for_managed_setup_test(
                     move || {
-                        observed_bytes_for_drop.store_seq_cst(
-                            runtime_for_drop.snapshot().reserved_bytes,
-                        );
+                        observed_bytes_for_drop.store_seq_cst(runtime_for_drop.snapshot().reserved_bytes);
                     },
                 );
             let input = crate::internal::AsyncProviderInput::from_session(reader, 4, Some(4));
@@ -2966,12 +2950,9 @@ fn test_provider_input_drops_before_begin_rejection_releases_admission() {
     }
     impl Drop for DropObservedInput {
         fn drop(&mut self) {
-            self.observed_bytes.store(
-                self.runtime.snapshot().reserved_bytes,
-            );
-            self.observed_released.store(
-                self.state.wait_released_blocking(Duration::ZERO),
-            );
+            self.observed_bytes.store(self.runtime.snapshot().reserved_bytes);
+            self.observed_released
+                .store(self.state.wait_released_blocking(Duration::ZERO));
         }
     }
     impl magika::AsyncInput for DropObservedInput {
@@ -3028,12 +3009,9 @@ fn test_provider_input_drops_before_dispatch_rejection_releases_admission() {
     }
     impl Drop for DropObservedInput {
         fn drop(&mut self) {
-            self.observed_bytes.store(
-                self.runtime.snapshot().reserved_bytes,
-            );
-            self.observed_released.store(
-                self.state.wait_released_blocking(Duration::ZERO),
-            );
+            self.observed_bytes.store(self.runtime.snapshot().reserved_bytes);
+            self.observed_released
+                .store(self.state.wait_released_blocking(Duration::ZERO));
         }
     }
     impl magika::AsyncInput for DropObservedInput {
@@ -4916,11 +4894,8 @@ fn test_rejected_bytes_drop_before_worker_release_is_published() {
     impl Drop for DropOrderProbe {
         fn drop(&mut self) {
             let released = self.state.wait_released_blocking(Duration::ZERO);
-            self.observed_bytes.store(
-                self.runtime.snapshot().reserved_bytes,
-            );
-            self.observed_released
-                .store(released);
+            self.observed_bytes.store(self.runtime.snapshot().reserved_bytes);
+            self.observed_released.store(released);
             self.started.send(()).unwrap();
             self.release
                 .recv_timeout(Duration::from_secs(2))

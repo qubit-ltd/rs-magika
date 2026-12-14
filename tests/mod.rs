@@ -18,5 +18,4 @@ mod operation_cleanup_contract_tests;
 mod provider_path_tests;
 #[cfg(feature = "bundled-onnxruntime")]
 mod provider_refinement_tests;
-#[cfg(feature = "bundled-onnxruntime")]
 mod support;

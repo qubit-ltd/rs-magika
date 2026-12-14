@@ -7,7 +7,6 @@
 // =============================================================================
 //! Magika-backed MIME detector implementation with a session-owning worker.
 
-use qubit_atomic::Atomic;
 use std::future::Future;
 use std::io::SeekFrom;
 use std::path::Path;
@@ -18,6 +17,7 @@ use magika::Error;
 use magika::FeaturesOrRuled;
 use magika::FileType;
 use magika::SyncInput;
+use qubit_atomic::Atomic;
 use qubit_fs::AsyncFileSystem;
 use qubit_fs::FileSystem;
 use qubit_fs::Path as FsPath;

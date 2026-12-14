@@ -81,8 +81,7 @@ impl RequestResourceOwner {
 
     /// Records that dropped provider I/O has no completion evidence.
     pub(super) fn mark_unconfirmed_provider_io(&self) {
-        self.unconfirmed_provider_io
-            .store(true);
+        self.unconfirmed_provider_io.store(true);
     }
 
     /// Records that the worker released its input and completed its work.
@@ -175,8 +174,9 @@ impl RequestResourceOwner {
 
 #[cfg(test)]
 mod tests {
-    use qubit_atomic::Atomic;
     use std::sync::Arc;
+
+    use qubit_atomic::Atomic;
 
     use super::RequestResourceOwner;
     use crate::managed_runtime::byte_budget::ByteBudget;
@@ -184,11 +184,8 @@ mod tests {
 
     #[test]
     fn test_resource_completion_recovers_poisoned_fact_and_permit_locks() {
-        let service = super::super::service_permit::ServicePermit::try_acquire(
-            &Arc::new(Atomic::<usize>::new(0)),
-            1,
-        )
-        .unwrap();
+        let service =
+            super::super::service_permit::ServicePermit::try_acquire(&Arc::new(Atomic::<usize>::new(0)), 1).unwrap();
         let budget = Arc::new(ByteBudget::new(4));
         let permit = budget.try_acquire(4).unwrap();
         let state = Arc::new(TaskState::new(14, None));

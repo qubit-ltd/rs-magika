@@ -19,12 +19,12 @@ use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
 use std::task::Poll;
-#[cfg(test)]
-use qubit_atomic::atomic::RmwOrder;
-#[cfg(test)]
-use qubit_atomic::Atomic;
 
 pub(crate) use async_sample_driver::AsyncSampleDriver;
+#[cfg(test)]
+use qubit_atomic::Atomic;
+#[cfg(test)]
+use qubit_atomic::atomic::RmwOrder;
 pub(crate) use read_request::ReadRequest;
 
 use self::bridge_state::BridgeState;
@@ -230,9 +230,7 @@ impl AsyncSampleBridge {
     pub(crate) fn wait_for_test_waiters(&self, readers: usize, responses: usize, timeout: std::time::Duration) -> bool {
         let deadline = std::time::Instant::now() + timeout;
         while std::time::Instant::now() < deadline {
-            if self.waiting_readers.load() >= readers
-                && self.waiting_responses.load() >= responses
-            {
+            if self.waiting_readers.load() >= readers && self.waiting_responses.load() >= responses {
                 return true;
             }
             std::thread::yield_now();

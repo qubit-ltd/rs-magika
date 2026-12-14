@@ -7,10 +7,10 @@
 // =============================================================================
 //! Cancellation and actual-I/O tracking for aggregate provider reads.
 
-use qubit_atomic::Atomic;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
+use qubit_atomic::Atomic;
 use qubit_fs::read::ReadIoEvent;
 use qubit_fs::read::ReadIoObserver;
 use qubit_fs::read::ReadIoPhase;

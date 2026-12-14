@@ -129,11 +129,7 @@ fn assert_provider_path_without_refinement(
         result.expect("provider path should detect content"),
         Some(expected.to_owned())
     );
-    assert_eq!(
-        calls.load_seq_cst(),
-        1,
-        "provider path must not call classifier"
-    );
+    assert_eq!(calls.load_seq_cst(), 1, "provider path must not call classifier");
 }
 
 #[test]

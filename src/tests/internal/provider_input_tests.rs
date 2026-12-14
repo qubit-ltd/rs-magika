@@ -6,7 +6,6 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use qubit_atomic::Atomic;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use std::time::Instant;
 use magika::AsyncInput;
 use magika::Error;
 use magika::SyncInput;
+use qubit_atomic::Atomic;
 use qubit_fs::Path;
 use qubit_fs::error::FsError;
 use qubit_fs::error::FsErrorKind;
@@ -472,10 +472,7 @@ fn test_sync_legacy_provider_reads_bounded_ranges_and_reserves_budget_once() {
         map_provider_magika_error(error),
         MimeError::BufferLimitExceeded { requested: 5, limit: 4 }
     ));
-    assert_eq!(
-        opens_before,
-        observations.opens.load_seq_cst()
-    );
+    assert_eq!(opens_before, observations.opens.load_seq_cst());
 }
 
 #[test]
@@ -506,10 +503,7 @@ fn test_async_legacy_provider_reads_bounded_ranges_and_reserves_budget_once() {
         map_provider_magika_error(error),
         MimeError::BufferLimitExceeded { requested: 5, limit: 4 }
     ));
-    assert_eq!(
-        opens_before,
-        observations.opens.load_seq_cst()
-    );
+    assert_eq!(opens_before, observations.opens.load_seq_cst());
 }
 
 #[test]
@@ -603,13 +597,7 @@ fn test_legacy_provider_empty_unknown_zero_short_and_conditional_ranges() {
     let short_fs = short_provider.file_system();
     let mut short_input = SyncProviderInput::new(&short_fs, &path, 3, None, 3);
     assert!(SyncInput::read_at(&mut short_input, &mut [0; 3], 0).is_err());
-    assert_eq!(
-        1,
-        short_provider
-            .observations()
-            .opens
-            .load_seq_cst()
-    );
+    assert_eq!(1, short_provider.observations().opens.load_seq_cst());
 
     let version = ResourceVersion::new("v1");
     let conditional_provider = ProviderFileSystemSpi::new(vec![0, 1, 2, 3])

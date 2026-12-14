@@ -29,13 +29,7 @@ use qubit_operation::ResourceScopeOptions;
 use qubit_operation::ScopeLimits;
 use qubit_operation::ShutdownWait;
 
-#[cfg(feature = "bundled-onnxruntime")]
 use crate::support::run_until;
-#[cfg(not(feature = "bundled-onnxruntime"))]
-#[path = "support/async_test_driver.rs"]
-mod async_test_driver;
-#[cfg(not(feature = "bundled-onnxruntime"))]
-use async_test_driver::run_until;
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 

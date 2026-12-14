@@ -7,10 +7,10 @@
 // =============================================================================
 //! Resources reserved before any provider operation starts.
 
-use qubit_atomic::Atomic;
 use std::future::Future;
 use std::sync::Arc;
 
+use qubit_atomic::Atomic;
 use qubit_mime::MimeError;
 use qubit_mime::MimeResult;
 use qubit_operation::ChildOutcomeKind;
@@ -226,10 +226,7 @@ impl RequestAdmission {
                 Ok(output)
             }
             None => {
-                if io_in_flight
-                    .as_ref()
-                    .is_some_and(|io_in_flight| io_in_flight.load())
-                {
+                if io_in_flight.as_ref().is_some_and(|io_in_flight| io_in_flight.load()) {
                     self.provider_pending = true;
                     self.provider_polled = true;
                 } else if !self.provider_polled || io_in_flight.is_some() {
@@ -468,10 +465,7 @@ impl Drop for RequestAdmission {
     /// Settles the lease or retains permits for unresolved provider I/O.
     fn drop(&mut self) {
         if !self.dispatched {
-            let provider_io_unconfirmed = self
-                .provider_io_status
-                .as_ref()
-                .is_some_and(|status| status.load());
+            let provider_io_unconfirmed = self.provider_io_status.as_ref().is_some_and(|status| status.load());
             if provider_io_unconfirmed || (self.provider_pending && self.provider_polled) {
                 self.state.mark_unconfirmed_provider_io();
                 // rs-fs has no observer for provider-native completion after
@@ -501,7 +495,6 @@ impl Drop for RequestAdmission {
 
 #[cfg(test)]
 mod tests {
-    use qubit_atomic::Atomic;
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::Arc;
@@ -510,6 +503,7 @@ mod tests {
     use std::task::Waker;
     use std::time::Duration;
 
+    use qubit_atomic::Atomic;
     use qubit_fs::Path;
     use qubit_operation::ManagerOptions;
     use qubit_operation::OperationManager;

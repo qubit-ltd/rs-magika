@@ -7,8 +7,6 @@
 // =============================================================================
 //! Bounded Magika execution on a session-owning worker.
 
-use qubit_atomic::Atomic;
-use qubit_atomic::atomic::primitive::AtomicU64;
 use std::future::Future;
 use std::future::poll_fn;
 use std::sync::Arc;
@@ -24,6 +22,8 @@ use magika::Error as MagikaError;
 use magika::Features;
 use magika::FeaturesOrRuled;
 use magika::Session;
+use qubit_atomic::Atomic;
+use qubit_atomic::atomic::primitive::AtomicU64;
 use qubit_mime::MimeError;
 use qubit_mime::MimeResult;
 use qubit_operation::ChildRequirement;
@@ -1533,13 +1533,8 @@ where
                             Poll::Ready(ProviderReadEvent::Read(result))
                         }
                         Poll::Pending => {
-                            let pending = guard
-                                .io_in_flight
-                                .as_ref()
-                                .is_none_or(|status| status.load());
-                            guard
-                                .unconfirmed_io
-                                .store_relaxed(pending);
+                            let pending = guard.io_in_flight.as_ref().is_none_or(|status| status.load());
+                            guard.unconfirmed_io.store_relaxed(pending);
                             Poll::Pending
                         }
                     }
