@@ -10,10 +10,9 @@ use std::io;
 use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::task::Waker;
 
+use qubit_atomic::Atomic;
 use qubit_fs::AsyncFileSystem;
 use qubit_fs::FileSystem;
 use qubit_fs::FsError;
@@ -289,18 +288,18 @@ impl Drop for AsyncProviderGateDropObserver {
 
 #[derive(Default)]
 pub(crate) struct ProviderObservations {
-    pub(crate) stats: AtomicUsize,
-    pub(crate) opens: AtomicUsize,
-    pub(crate) random_opens: AtomicUsize,
-    pub(crate) random_reads: AtomicUsize,
+    pub(crate) stats: Atomic<usize>,
+    pub(crate) opens: Atomic<usize>,
+    pub(crate) random_opens: Atomic<usize>,
+    pub(crate) random_reads: Atomic<usize>,
     pub(crate) session_read_lengths: Mutex<Vec<usize>>,
     pub(crate) session_read_ranges: Mutex<Vec<(u64, usize)>>,
-    pub(crate) session_drops: AtomicUsize,
-    pub(crate) session_drop_reserved_bytes: AtomicUsize,
-    pub(crate) session_drop_runtime_requests: AtomicUsize,
+    pub(crate) session_drops: Atomic<usize>,
+    pub(crate) session_drop_reserved_bytes: Atomic<usize>,
+    pub(crate) session_drop_runtime_requests: Atomic<usize>,
     pub(crate) session_drop_observer: Mutex<Option<SessionDropObserver>>,
-    pub(crate) read_bytes: AtomicUsize,
-    pub(crate) range_reads: AtomicUsize,
+    pub(crate) read_bytes: Atomic<usize>,
+    pub(crate) range_reads: Atomic<usize>,
     pub(crate) options: Mutex<Vec<ReadOptions>>,
     pub(crate) poll_threads: Mutex<Vec<std::thread::ThreadId>>,
 }
@@ -487,7 +486,7 @@ impl ProviderFileSystemSpi {
     }
 
     fn open_reader_inner(&self, request: OpenReaderRequest<'_>) -> FsResult<(OpenedFileInfo, Vec<u8>)> {
-        self.observations.opens.fetch_add(1, Ordering::SeqCst);
+        self.observations.opens.seq_cst().fetch_add(1);
         let options = request.options().options().clone();
         self.observations.options.lock().unwrap().push(options.clone());
         let offset = options.offset().unwrap_or(0);
@@ -521,7 +520,7 @@ impl FileSystemSpi for ProviderFileSystemSpi {
     }
 
     fn stat(&self, request: StatRequest<'_>) -> FsResult<StatResponse> {
-        self.observations.stats.fetch_add(1, Ordering::SeqCst);
+        self.observations.stats.seq_cst().fetch_add(1);
         if !self.stat_supported {
             return Err(Self::unsupported_stat(request.path()));
         }
@@ -548,7 +547,7 @@ impl FileSystemSpi for ProviderFileSystemSpi {
     }
 
     fn open_random_access_reader(&self, request: OpenReaderRequest<'_>) -> FsResult<OpenedRandomAccessReader> {
-        self.observations.random_opens.fetch_add(1, Ordering::SeqCst);
+        self.observations.random_opens.seq_cst().fetch_add(1);
         if let Some(kind) = self.random_open_error {
             return Err(FsError::new(
                 kind,
@@ -640,7 +639,7 @@ impl AsyncFileSystemSpi for ProviderFileSystemSpi {
             {
                 gate.wait().await;
             }
-            self.observations.random_opens.fetch_add(1, Ordering::SeqCst);
+            self.observations.random_opens.seq_cst().fetch_add(1);
             if let Some(kind) = self.random_open_error {
                 return Err(FsError::new(
                     kind,
@@ -691,12 +690,12 @@ impl Drop for ProviderSession {
             let (reserved_bytes, runtime_requests) = observe();
             self.observations
                 .session_drop_reserved_bytes
-                .store(reserved_bytes, Ordering::SeqCst);
+                .store_seq_cst(reserved_bytes);
             self.observations
                 .session_drop_runtime_requests
-                .store(runtime_requests, Ordering::SeqCst);
+                .store_seq_cst(runtime_requests);
         }
-        self.observations.session_drops.fetch_add(1, Ordering::SeqCst);
+        self.observations.session_drops.seq_cst().fetch_add(1);
     }
 }
 
@@ -742,9 +741,9 @@ impl RandomAccessReadSession for ProviderSession {
         for (index, byte) in output[..count].iter_mut().enumerate() {
             *byte = self.content[start.saturating_add(index) % self.content.len()];
         }
-        self.observations.random_reads.fetch_add(count, Ordering::SeqCst);
+        self.observations.random_reads.seq_cst().fetch_add(count);
         if let Some(gate) = &self.completion_gate {
-            gate.pause_if_reached(self.observations.random_reads.load(Ordering::SeqCst));
+            gate.pause_if_reached(self.observations.random_reads.load_seq_cst());
         }
         Ok(count)
     }
@@ -797,7 +796,7 @@ impl Drop for ProviderReader {
 
 impl ProviderReader {
     fn read_bytes(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        self.observations.range_reads.fetch_add(1, Ordering::SeqCst);
+        self.observations.range_reads.seq_cst().fetch_add(1);
         if let Some(kind) = self.read_error.take() {
             return Err(FsError::new(kind, FsOperation::Read, "configured provider read error").into_io_error());
         }
@@ -810,7 +809,7 @@ impl ProviderReader {
             .min(if self.short_read { 1 } else { usize::MAX });
         output[..count].copy_from_slice(&self.bytes[self.position..self.position + count]);
         self.position += count;
-        let total = self.observations.read_bytes.fetch_add(count, Ordering::SeqCst) + count;
+        let total = self.observations.read_bytes.seq_cst().fetch_add(count) + count;
         if let Some(gate) = &self.completion_gate {
             gate.pause_if_reached(total);
         }

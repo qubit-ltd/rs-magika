@@ -8,10 +8,9 @@
 
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use qubit_atomic::Atomic;
 use qubit_operation::AsyncCleanup;
 use qubit_operation::CleanupContext;
 use qubit_operation::CleanupFailure;
@@ -30,7 +29,13 @@ use qubit_operation::ResourceScopeOptions;
 use qubit_operation::ScopeLimits;
 use qubit_operation::ShutdownWait;
 
+#[cfg(feature = "bundled-onnxruntime")]
 use crate::support::run_until;
+#[cfg(not(feature = "bundled-onnxruntime"))]
+#[path = "support/async_test_driver.rs"]
+mod async_test_driver;
+#[cfg(not(feature = "bundled-onnxruntime"))]
+use async_test_driver::run_until;
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -44,7 +49,7 @@ fn wait_until_stage_for<F: std::future::Future>(future: F, stage: &str, timeout:
 
 struct FailingCleanup {
     resource_id: Arc<OnceLock<ResourceId>>,
-    attempts: Arc<AtomicUsize>,
+    attempts: Arc<Atomic<usize>>,
     failures_before_release: usize,
 }
 
@@ -52,7 +57,7 @@ impl AsyncCleanup<String> for FailingCleanup {
     fn cleanup(self: Arc<Self>, resource: String, _context: CleanupContext) -> CleanupFuture<String> {
         assert_eq!(resource, "retained payload");
         let resource_id = *self.resource_id.get().expect("resource ID is set before scope exit");
-        let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+        let attempt = self.attempts.seq_cst().fetch_add(1);
         Box::pin(async move {
             if attempt < self.failures_before_release {
                 CleanupOutcome::Failed {
@@ -74,7 +79,7 @@ impl AsyncCleanup<String> for FailingCleanup {
 fn register_failing_resource(scope: &qubit_operation::OperationScope, resource_id: Arc<OnceLock<ResourceId>>) {
     let cleanup = Arc::new(FailingCleanup {
         resource_id: Arc::clone(&resource_id),
-        attempts: Arc::new(AtomicUsize::new(0)),
+        attempts: Arc::new(Atomic::new(0)),
         failures_before_release: 1,
     });
     let resource = scope
@@ -91,7 +96,7 @@ fn register_failing_resource(scope: &qubit_operation::OperationScope, resource_i
 #[test]
 fn test_locked_operation_api_keeps_failed_cleanup_in_parent_report_until_release_evidence() {
     let resource_id = Arc::new(OnceLock::new());
-    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts = Arc::new(Atomic::new(0));
     let resource_id_for_operation = Arc::clone(&resource_id);
     let attempts_for_operation = Arc::clone(&attempts);
     let manager = OperationManager::new(ManagerOptions::default()).unwrap();
@@ -139,7 +144,7 @@ fn test_locked_operation_api_keeps_failed_cleanup_in_parent_report_until_release
 
     let confirmed_release = wait_until_stage(recovery.try_retry().unwrap().wait_async(), "recovery release retry");
     assert_eq!(confirmed_release.recovery.phase, RecoveryPhase::Resolved);
-    assert_eq!(attempts.load(Ordering::SeqCst), 3);
+    assert_eq!(attempts.load_seq_cst(), 3);
     assert!(!settlement.all_released());
 
     assert!(
@@ -269,7 +274,7 @@ fn test_locked_operation_api_reuses_resource_and_attached_scope_capacity_after_c
 
     use qubit_operation::ResourceCapacityError;
 
-    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts = Arc::new(Atomic::new(0));
     let attempts_for_operation = Arc::clone(&attempts);
     let manager = OperationManager::new(ManagerOptions::default()).unwrap();
     let handle = manager
@@ -357,7 +362,7 @@ fn test_locked_operation_api_reuses_resource_and_attached_scope_capacity_after_c
     ));
     let settlement = wait_until_stage(handle.wait_settlement(), "capacity reuse settlement");
     assert!(settlement.all_released());
-    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(attempts.load_seq_cst(), 2);
 
     assert!(
         matches!(

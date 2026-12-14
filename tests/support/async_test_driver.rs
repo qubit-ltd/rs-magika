@@ -10,13 +10,13 @@ use std::fmt::Debug;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Wake;
 use std::time::Duration;
 use std::time::Instant;
+
+use qubit_atomic::Atomic;
 
 /// Waits for one expected worker signal, recording the failed stage before
 /// releasing its gate.
@@ -53,7 +53,7 @@ pub(crate) fn join_before<T>(worker: std::thread::JoinHandle<T>, stage: &str, ti
 
 struct ThreadWake {
     thread: std::thread::Thread,
-    notified: AtomicBool,
+    notified: Atomic<bool>,
 }
 
 impl Wake for ThreadWake {
@@ -62,7 +62,7 @@ impl Wake for ThreadWake {
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        self.notified.store(true, Ordering::Release);
+        self.notified.store(true);
         self.thread.unpark();
     }
 }
@@ -77,7 +77,7 @@ pub(crate) fn run_ready<F: Future>(future: F) -> F::Output {
 pub(crate) fn run_until<F: Future>(future: F, timeout: Duration) -> Result<F::Output, ()> {
     let wake = Arc::new(ThreadWake {
         thread: std::thread::current(),
-        notified: AtomicBool::new(false),
+        notified: Atomic::new(false),
     });
     let waker = std::task::Waker::from(Arc::clone(&wake));
     let mut context = Context::from_waker(&waker);
@@ -91,7 +91,7 @@ pub(crate) fn run_until<F: Future>(future: F, timeout: Duration) -> Result<F::Ou
                 if now >= deadline {
                     return Err(());
                 }
-                if wake.notified.swap(false, Ordering::AcqRel) {
+                if wake.notified.swap(false) {
                     if Instant::now() >= deadline {
                         return Err(());
                     }
