@@ -1550,7 +1550,8 @@ where
                     }
                     ProviderReadEvent::Closed => {
                         // The read future was dropped on bridge close. rs-fs
-                        // does not expose whether provider-native work completed.
+                        // does not expose whether provider-native work
+                        // completed.
                         drop(read);
                         drop(closed);
                         guard.state.request_stop();

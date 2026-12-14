@@ -241,7 +241,8 @@ fn test_registry_configured_classifier_refines_content() {
     assert_eq!(calls.load_seq_cst(), 1, "registry path must pass classifier");
 
     // With precise detection disabled, the initial candidate stays at the
-    // other shell-script mapping, so a missing classifier cannot pass unnoticed.
+    // other shell-script mapping, so a missing classifier cannot pass
+    // unnoticed.
     let mut control_raw_config = Config::new();
     control_raw_config
         .set(CONFIG_MIME_DETECTOR_DEFAULT, "magika")

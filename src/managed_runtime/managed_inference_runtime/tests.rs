@@ -1907,7 +1907,8 @@ fn test_managed_public_handoffs_close_without_repolling_caller() {
                         let mut context = Context::from_waker(&waker);
                         assert!(detection.as_mut().poll(&mut context).is_pending());
                     }
-                    // Keep the public caller future alive but do not poll it again.
+                    // Keep the public caller future alive but do not poll it
+                    // again.
                     operation_gate.wait().await;
                     assert!(
                         detection.await.is_err(),
@@ -4546,7 +4547,8 @@ fn test_worker_panic_faults_runtime_and_settles_queued_bridge() {
     assert!(runtime.byte_budget.try_acquire(5).is_none());
     assert!(runtime.snapshot().faulted);
 
-    // Only actual provider-driver completion releases a queued bridge's resources.
+    // Only actual provider-driver completion releases a queued bridge's
+    // resources.
     states[1].mark_driver_done();
     assert!(states[1].wait_released_blocking(Duration::from_secs(2)));
     assert!(runtime.byte_budget.try_acquire(8).is_some());
