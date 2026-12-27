@@ -25,3 +25,28 @@ jobs:
       pages: write
       id-token: write
     uses: qubit-ltd/rs-infra-ci/.github/workflows/github-ci.yml@main
+    with:
+      verify-os: '["ubuntu-latest", "macos-15", "windows-latest"]'
+      verify-extra-script: |
+        case "$RUNNER_OS" in
+          Windows|macOS)
+            cargo test --test tests test_magika_detector_detect_file_
+            cargo test --test tests test_local_file_refinement_applies_only_to_regular_files
+            if [ "$RUNNER_OS" = macOS ]; then
+              cargo test --test tests local_file_type_tests::
+            fi
+            ;;
+          Linux)
+            runtime_dir="$(mktemp -d "$RUNNER_TEMP/onnxruntime.XXXXXX")"
+            wheel="$runtime_dir/onnxruntime-1.24.2-cp311-cp311-manylinux_x86_64.whl"
+            curl --fail --location --silent --show-error \
+              https://files.pythonhosted.org/packages/2c/32/4e5921ba8b82ac37cad45f1108ca6effd430f49c7f20577d53f317d166ed/onnxruntime-1.24.2-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl \
+              --output "$wheel"
+            printf '%s  %s\n' '93fe190ee555ae8e9c1214bcfcf13af85cd06dd835e8d835ce5a8d01056844fe' "$wheel" | sha256sum --check
+            unzip -q "$wheel" -d "$runtime_dir"
+            runtime_lib_dir="$runtime_dir/onnxruntime/capi"
+            ORT_LIBRARY_PATH="$runtime_lib_dir/libonnxruntime.so.1.24.2" \
+              LD_LIBRARY_PATH="$runtime_lib_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+              cargo test --manifest-path tests/fixtures/dynamic_loader/Cargo.toml --no-default-features --test dynamic_loader_tests
+            ;;
+        esac
