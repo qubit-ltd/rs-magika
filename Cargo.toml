@@ -8,7 +8,6 @@ authors = ["Haixing Hu <starfish.hu@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/qubit-ltd/rs-magika"
 description = "Magika-backed MIME detector integration for qubit-mime"
-homepage = "https://github.com/qubit-ltd/rs-magika"
 documentation = "https://docs.rs/qubit-magika"
 readme = "README.md"
 keywords = ["mime", "magika", "detection", "file", "qubit"]
