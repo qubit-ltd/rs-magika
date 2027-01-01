@@ -9,7 +9,6 @@ command -v cargo >/dev/null 2>&1 || {
 }
 
 echo "Updating Cargo dependencies in $project_root"
-(cd "$project_root" && cargo update)
 
 has_cargo_target() {
     local manifest=$1
@@ -43,6 +42,50 @@ is_workspace_detachment_error() {
         || printf '%s\n' "$output" | grep -Fxq "error: current package believes it's in a workspace when it's not"
 }
 
+is_lockfile_checksum_mismatch() {
+    local output=$1
+    printf '%s\n' "$output" | grep -Fq 'checksum for `' \
+        && printf '%s\n' "$output" | grep -Fq 'changed between lock files'
+}
+
+update_lockfile() {
+    local crate_dir=$1 manifest=${2:-} output status
+    local -a update_args=(update) generate_args=(generate-lockfile)
+    if [[ -n "$manifest" ]]; then
+        update_args+=(--manifest-path "$manifest")
+        generate_args+=(--manifest-path "$manifest")
+    fi
+
+    if output=$(cd "$crate_dir" && CARGO_TERM_COLOR=never cargo "${update_args[@]}" 2>&1); then
+        printf '%s\n' "$output"
+        return 0
+    else
+        status=$?
+    fi
+
+    if [[ -n "$manifest" ]] && is_workspace_detachment_error "$output"; then
+        return 10
+    fi
+
+    if is_lockfile_checksum_mismatch "$output"; then
+        printf '%s\n' "$output" >&2
+        echo "Regenerating stale Cargo.lock in $crate_dir after checksum mismatch" >&2
+        if output=$(cd "$crate_dir" && CARGO_TERM_COLOR=never cargo "${generate_args[@]}" 2>&1); then
+            printf '%s\n' "$output"
+            return 0
+        else
+            status=$?
+            printf '%s\n' "$output" >&2
+            return "$status"
+        fi
+    fi
+
+    printf '%s\n' "$output" >&2
+    return "$status"
+}
+
+update_lockfile "$project_root"
+
 while IFS= read -r -d '' manifest; do
     [[ "$manifest" == "$project_root/Cargo.toml" ]] && continue
     crate_dir=${manifest%/Cargo.toml}
@@ -51,15 +94,14 @@ while IFS= read -r -d '' manifest; do
         continue
     fi
     echo "Updating Cargo dependencies in $crate_dir"
-    if output=$(CARGO_TERM_COLOR=never cargo update --manifest-path "$manifest" 2>&1); then
-        printf '%s\n' "$output"
+    if update_lockfile "$crate_dir" "$manifest"; then
+        continue
     else
         status=$?
-        if is_workspace_detachment_error "$output"; then
+        if [[ "$status" -eq 10 ]]; then
             echo "Skipping Cargo manifest outside its workspace: $manifest"
             continue
         fi
-        printf '%s\n' "$output" >&2
         exit "$status"
     fi
 done < <(

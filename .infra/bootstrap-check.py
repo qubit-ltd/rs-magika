@@ -47,6 +47,35 @@ def main() -> int:
             print(f"  {path}")
         print("run ./update-infra.sh to restore the upstream versions", file=sys.stderr)
         return 1
+    def read(target: str) -> bytes | None:
+        path = root / target
+        if not path.is_symlink() and not path.exists():
+            return None
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"expected regular file: {target}")
+        return path.read_bytes()
+
+    sys.dont_write_bytecode = True
+    if ".infra/tools/defaults.toml" in snapshot.get("files", {}):
+        from project_toolchain import DEFAULTS, project_version_updates
+
+        try:
+            updates = project_version_updates(root, read(DEFAULTS), read, root / ".infra/vendor")
+            if updates:
+                raise ValueError("Rust version differs from the shared build toolchain: " + ", ".join(updates))
+        except (OSError, ValueError) as error:
+            print(f"{error}; run ./update-infra.sh", file=sys.stderr)
+            return 1
+    if ".infra/project_workflows.py" in snapshot.get("files", {}):
+        from project_workflows import project_workflow_updates
+
+        try:
+            workflow_updates = project_workflow_updates(root, read)
+            if workflow_updates:
+                raise ValueError("GitHub CI workflow ref must use @main: " + ", ".join(workflow_updates))
+        except (OSError, ValueError) as error:
+            print(f"{error}; run ./update-infra.sh", file=sys.stderr)
+            return 1
     print("managed bootstrap files match the installed upstream snapshot")
     return 0
 

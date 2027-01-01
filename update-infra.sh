@@ -79,7 +79,7 @@ command -v git >/dev/null 2>&1 || {
     exit 2
 }
 
-tmp_root=${TMPDIR:-/tmp}
+tmp_root=$(cd "${TMPDIR:-/tmp}" && pwd -P)
 work=$(mktemp -d "$tmp_root/rs-infra-bootstrap.XXXXXX")
 printf '%s\n' 'rs-infra-bootstrap-temp-v1' > "$work/.rs-infra-bootstrap-temp"
 cleanup() {
@@ -111,10 +111,21 @@ if [[ "$mode" != dry-run && "$mode" != status ]]; then
         exit 2
     }
     manager_target_dir=${CARGO_TARGET_DIR:-"$work/build/manager"}
-    env -u RS_INFRA_SHARED_ROOT -u RS_INFRA_TOOLS_BIN -u RS_INFRA_PROJECT_ROOT -u RS_INFRA_BIN_DIR \
-        RS_INFRA_SOURCE_REVISION="$RS_INFRA_SOURCE_REVISION" RS_INFRA_PROJECT_ROOT="$project_root" \
-        CARGO_TARGET_DIR="$manager_target_dir" cargo run --locked \
-        --manifest-path "$work/source/Cargo.toml" \
-        --package qubit-infra-tools --bin rs-infra-tools -- \
-        prewarm --project "$project_root" --install-style-analyzer
+    [[ "$manager_target_dir" == /* || "$manager_target_dir" == [A-Za-z]:[\\/]* ]] || manager_target_dir="$PWD/$manager_target_dir"
+    manager_toolchain_env=()
+    if [[ -f "$work/source/rust-toolchain.toml" ]]; then
+        manager_toolchain=$(cd "$work/source" && env -u RUSTUP_TOOLCHAIN rustup show active-toolchain)
+        manager_toolchain_env+=(-u CARGO_BUILD_RUSTC "RUSTUP_TOOLCHAIN=${manager_toolchain%% *}")
+    fi
+    (
+        cd "$work/source"
+        env -u RS_INFRA_SHARED_ROOT -u RS_INFRA_TOOLS_BIN -u RS_INFRA_PROJECT_ROOT -u RS_INFRA_BIN_DIR \
+            -u RUSTC -u RUSTC_WRAPPER -u RUSTC_WORKSPACE_WRAPPER -u RUSTUP_TOOLCHAIN \
+            -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOC "${manager_toolchain_env[@]}" \
+            RS_INFRA_SOURCE_REVISION="$RS_INFRA_SOURCE_REVISION" RS_INFRA_PROJECT_ROOT="$project_root" \
+            CARGO_TARGET_DIR="$manager_target_dir" cargo run --locked \
+            --manifest-path "$work/source/Cargo.toml" \
+            --package qubit-infra-tools --bin rs-infra-tools -- \
+            prewarm --project "$project_root" --install-style-analyzer
+    )
 fi

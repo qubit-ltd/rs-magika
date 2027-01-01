@@ -28,6 +28,7 @@ else
     cache_home=${XDG_CACHE_HOME:-${HOME:?HOME is not set}/.cache}/qubit
 fi
 cache_root="$cache_home/rs-infra"
+[[ "$cache_root" == /* || "$cache_root" == [A-Za-z]:[\\/]* ]] || cache_root="$PWD/$cache_root"
 mkdir -p "$cache_root/sources" "$cache_root/tools" "$cache_root/locks" "$cache_root/build/manager"
 manager_repo=${RS_INFRA_TOOLS_REPOSITORY:-https://github.com/qubit-ltd/rs-infra-tools.git}
 
@@ -67,11 +68,24 @@ if [[ "$bootstrap_update" == false && ( -n "${RS_INFRA_SHARED_ROOT:-}" || -n "${
     [[ -n "${RS_INFRA_TOOLS_BIN:-}" && -f "$RS_INFRA_TOOLS_BIN" && -x "$RS_INFRA_TOOLS_BIN" ]] || { echo "error: RS_INFRA_TOOLS_BIN must be an executable file: ${RS_INFRA_TOOLS_BIN-<unset>}" >&2; exit 2; }
 fi
 
+select_manager_toolchain() {
+    local toolchain
+    manager_toolchain_env=()
+    if [[ -f "$shared_root/rust-toolchain.toml" ]]; then
+        toolchain=$(cd "$shared_root" && env -u RUSTUP_TOOLCHAIN rustup show active-toolchain)
+        manager_toolchain_env+=(-u RUSTC -u CARGO_BUILD_RUSTC "RUSTUP_TOOLCHAIN=${toolchain%% *}")
+    fi
+}
+
 manager_bin=
 if [[ "$bootstrap_update" == false && -n "${RS_INFRA_SHARED_ROOT:-}" && -x "${RS_INFRA_TOOLS_BIN:-}" ]]; then
     shared_root=$RS_INFRA_SHARED_ROOT
     manager_bin=$RS_INFRA_TOOLS_BIN
 else
+    manager_cargo() (
+        cd "$shared_root" || exit
+        exec env CARGO_TARGET_DIR="$manager_target_dir" "$@"
+    )
     infra_retry() {
         local description="$1" attempt=1 max_attempts="${RS_INFRA_NETWORK_MAX_ATTEMPTS:-6}" delay="${RS_INFRA_NETWORK_RETRY_DELAY_SECONDS:-2}" status=0
         shift
@@ -91,6 +105,30 @@ else
     }
     shared_root="$cache_root/sources/rs-infra-tools/$manager_revision"
     lock="$cache_root/locks/manager-$manager_revision.lock"
+    manager_source_ready="$cache_root/sources/rs-infra-tools/$manager_revision.ready"
+    manager_lock_owned=false
+    manager_source_verified=false
+    manager_cache_path_ready=false
+    manager_cache_is_ready() {
+        [[ -f "$manager_source_ready" ]] || return 1
+        if [[ "$manager_source_verified" != true ]]; then
+            [[ "$(git -C "$shared_root" rev-parse HEAD 2>/dev/null)" == "$manager_revision" ]] || return 1
+            manager_cached_status=$(git -C "$shared_root" status --porcelain --untracked-files=all 2>/dev/null) || return 1
+            [[ -z "$manager_cached_status" ]] || return 1
+            manager_source_verified=true
+        fi
+        if [[ "$bootstrap_update" == true ]]; then
+            return 0
+        fi
+        if [[ "$manager_cache_path_ready" != true ]]; then
+            select_manager_toolchain
+            manager_host=$(env "${manager_toolchain_env[@]}" rustc -vV | awk '/^host:/ { print $2 }')
+            manager_version=$(env "${manager_toolchain_env[@]}" rustc --version | tr ' /' '__')
+            manager_bin="$cache_root/tools/rs-infra-tools/$manager_revision/$manager_host/$manager_version/bin/rs-infra-tools"
+            manager_cache_path_ready=true
+        fi
+        [[ -x "$manager_bin" ]]
+    }
     lock_timeout_seconds=${RS_INFRA_BOOTSTRAP_LOCK_TIMEOUT_SECONDS-600}
     [[ "$lock_timeout_seconds" =~ ^[0-9]+$ ]] || {
         echo "error: invalid bootstrap lock timeout '$lock_timeout_seconds' (expected 1-86400 seconds); lock: $lock" >&2
@@ -110,15 +148,21 @@ else
     }
     handle_lock_signal() {
         local signal_name=$1 exit_status=$2
-        trap - EXIT
         trap '' TERM INT HUP
-        echo "error: bootstrap received $signal_name; preserving manager lock at $lock. Confirm this bootstrap and its cache-writing child processes have stopped before removing the lock directory and retrying." >&2
+        echo "error: bootstrap received $signal_name; waiting for cache-writing child processes before releasing manager lock at $lock." >&2
         exit "$exit_status"
     }
     lock_started_at=$SECONDS
     while true; do
+        if manager_cache_is_ready; then
+            break
+        fi
         if lock_error=$(mkdir "$lock" 2>&1); then
-            cleanup_lock() { rm -rf -- "$lock"; }
+            manager_lock_owned=true
+            cleanup_lock() {
+                rm -f -- "$lock/pid"
+                rmdir -- "$lock"
+            }
             trap cleanup_lock EXIT
             trap 'handle_lock_signal TERM 143' TERM
             trap 'handle_lock_signal INT 130' INT
@@ -130,8 +174,11 @@ else
             break
         fi
         if [[ -e "$lock" || -L "$lock" ]] && [[ ! -d "$lock" ]]; then
-            echo "error: bootstrap lock path exists and is not a directory; lock: $lock" >&2
-            exit 1
+            sleep 0.01
+            if [[ -e "$lock" || -L "$lock" ]] && [[ ! -d "$lock" ]]; then
+                echo "error: bootstrap lock path exists and is not a directory; lock: $lock" >&2
+                exit 1
+            fi
         fi
         if (( SECONDS - lock_started_at >= lock_timeout_seconds )); then
             if [[ -f "$lock/pid" && ! -L "$lock/pid" ]]; then
@@ -144,9 +191,10 @@ else
             [[ -z "$lock_error" ]] || echo "last mkdir error: $lock_error" >&2
             exit 1
         fi
-        sleep 1
+        sleep 0.05
     done
 
+    if [[ "$manager_lock_owned" == true ]]; then
     if [[ ! -e "$shared_root" ]]; then
         mkdir -p "$(dirname "$shared_root")"
         git init "$shared_root" >/dev/null
@@ -179,14 +227,23 @@ else
     [[ "$(git -C "$shared_root" rev-parse HEAD)" == "$manager_revision" ]] || {
         echo "error: cached rs-infra-tools checkout does not match $manager_revision" >&2; exit 1;
     }
+    if [[ ! -f "$manager_source_ready" ]]; then
+        manager_source_ready_tmp="$manager_source_ready.tmp.$$"
+        printf '%s\n' "$manager_revision" > "$manager_source_ready_tmp"
+        mv "$manager_source_ready_tmp" "$manager_source_ready"
+    fi
     if [[ "$bootstrap_update" == false ]]; then
-        manager_bin="$cache_root/tools/rs-infra-tools/$manager_revision/$(rustc -vV | awk '/^host:/ { print $2 }')/$(rustc --version | tr ' /' '__')/bin/rs-infra-tools"
+        select_manager_toolchain
+        manager_host=$(env "${manager_toolchain_env[@]}" rustc -vV | awk '/^host:/ { print $2 }')
+        manager_version=$(env "${manager_toolchain_env[@]}" rustc --version | tr ' /' '__')
+        manager_bin="$cache_root/tools/rs-infra-tools/$manager_revision/$manager_host/$manager_version/bin/rs-infra-tools"
     fi
     if [[ "$bootstrap_update" == false && ! -x "$manager_bin" ]]; then
         mkdir -p "$(dirname "$manager_bin")"
-        manager_target_dir=${CARGO_TARGET_DIR:-"$cache_root/build/manager/$manager_revision/$(rustc -vV | awk '/^host:/ { print $2 }')/$(rustc --version | tr ' /' '__')"}
-        infra_retry "fetch rs-infra-tools dependencies" env CARGO_TARGET_DIR="$manager_target_dir" cargo fetch --locked --manifest-path "$shared_root/Cargo.toml"
-        env CARGO_TARGET_DIR="$manager_target_dir" cargo build --release --locked --offline --manifest-path "$shared_root/Cargo.toml" \
+        manager_target_dir=${CARGO_TARGET_DIR:-"$cache_root/build/manager/$manager_revision/$manager_host/$manager_version"}
+        [[ "$manager_target_dir" == /* || "$manager_target_dir" == [A-Za-z]:[\\/]* ]] || manager_target_dir="$PWD/$manager_target_dir"
+        infra_retry "fetch rs-infra-tools dependencies" manager_cargo env "${manager_toolchain_env[@]}" cargo fetch --locked --manifest-path "$shared_root/Cargo.toml"
+        manager_cargo env "${manager_toolchain_env[@]}" cargo build --release --locked --offline --manifest-path "$shared_root/Cargo.toml" \
             --package qubit-infra-tools --bin rs-infra-tools
         mkdir -p "$(dirname "$manager_bin")"
         cp "$manager_target_dir/release/rs-infra-tools" "$manager_bin.tmp"
@@ -194,6 +251,7 @@ else
     fi
     cleanup_lock
     trap - EXIT TERM INT HUP
+    fi
 fi
 
 export RS_INFRA_PROJECT_ROOT="$project_root"
@@ -234,6 +292,16 @@ coverage_child_lock=
 coverage_acquiring=false
 coverage_pending_signal=
 coverage_pending_status=0
+coverage_cargo_dir=
+coverage_cleanup_cargo_dir() {
+    if [[ -n "$coverage_cargo_dir" && ( -e "$coverage_cargo_dir" || -L "$coverage_cargo_dir" ) ]]; then
+        if ! rm -rf -- "$coverage_cargo_dir"; then
+            echo "error: unable to remove temporary coverage build directory; residual path: $coverage_cargo_dir" >&2
+            return 1
+        fi
+    fi
+    coverage_cargo_dir=
+}
 if [[ "$entrypoint" == ".infra/bin/coverage.sh" ]]; then
     coverage_lock_requested=true
 elif [[ "$entrypoint" == ".infra/bin/ci-check.sh" ]]; then
@@ -295,6 +363,7 @@ coverage_transaction_finish() {
         if [[ "$rollback_failed" == true && "$task_status" == 0 ]]; then
             task_status=1
         fi
+        if ! coverage_cleanup_cargo_dir && (( task_status == 0 )); then task_status=1; fi
         exit "$task_status"
     fi
     if [[ "$coverage_child_owned" == true && "$coverage_child_published" != true ]]; then
@@ -311,16 +380,19 @@ coverage_transaction_finish() {
             fi
         fi
         if [[ "$rollback_failed" == true && "$task_status" == 0 ]]; then task_status=1; fi
+        if ! coverage_cleanup_cargo_dir && (( task_status == 0 )); then task_status=1; fi
         exit "$task_status"
     fi
     if [[ "$coverage_lock_owned" == true ]]; then
         if [[ -z "$coverage_transaction_dir" || ! -d "$coverage_transaction_dir" ]] ||
             ! mkdir "$coverage_transaction_dir/child-run.lock" 2>/dev/null; then
             echo "error: unable to close nested coverage admission; preserving coverage lock at $coverage_lock, child slot at ${coverage_transaction_dir:-$coverage_lock}/child-run.lock, and report backup at ${coverage_backup:-<none>}" >&2
+            coverage_cleanup_cargo_dir || true
             exit 1
         fi
         printf '%s\n' "$$" > "$coverage_transaction_dir/child-run.lock/pid" || {
             echo "error: unable to record coverage admission lock owner; preserving coverage lock at $coverage_lock and child slot at $coverage_transaction_dir/child-run.lock" >&2
+            coverage_cleanup_cargo_dir || true
             exit 1
         }
     fi
@@ -377,6 +449,7 @@ coverage_transaction_finish() {
             task_status=1
         fi
     fi
+    if ! coverage_cleanup_cargo_dir && (( task_status == 0 )); then task_status=1; fi
     exit "$task_status"
 }
 
@@ -389,6 +462,7 @@ coverage_transaction_signal() {
         fi
         return 0
     fi
+    coverage_cleanup_cargo_dir || true
     if [[ "$coverage_child_owned" == true && "$coverage_child_published" != true ]]; then
         echo "error: bootstrap received $signal_name before publishing nested coverage lock; rolling back owned child slot at $coverage_child_lock." >&2
         exit "$exit_status"
@@ -601,9 +675,12 @@ case "$entrypoint" in
                 --configs-only) prewarm_args=(prewarm --project "$project_root") ;;
             esac
         done
+        select_manager_toolchain
         manager_target_dir=${CARGO_TARGET_DIR:-"$cache_root/build/bootstrap-update/$manager_revision"}
-        if env -u RUSTC -u RUSTC_WRAPPER -u RUSTC_WORKSPACE_WRAPPER -u RUSTUP_TOOLCHAIN \
-            -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOC CARGO_TARGET_DIR="$manager_target_dir" cargo run --locked \
+        [[ "$manager_target_dir" == /* || "$manager_target_dir" == [A-Za-z]:[\\/]* ]] || manager_target_dir="$PWD/$manager_target_dir"
+        if manager_cargo env -u RUSTC -u RUSTC_WRAPPER -u RUSTC_WORKSPACE_WRAPPER -u RUSTUP_TOOLCHAIN \
+            -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOC "${manager_toolchain_env[@]}" \
+            cargo run --locked \
             --manifest-path "$shared_root/Cargo.toml" \
             --package qubit-infra-tools --bin rs-infra-tools -- "${prewarm_args[@]}"; then
             :
@@ -632,6 +709,12 @@ case "$entrypoint" in
         run_latest rs-infra-ci --project "$project_root" "$@" check
         ;;
     .infra/bin/coverage.sh)
+        coverage_cargo_dir=$(mktemp -d "/tmp/rs-infra-coverage.XXXXXX") || {
+            echo "error: unable to create temporary coverage build directory" >&2
+            exit 1
+        }
+        export CARGO_LLVM_COV_TARGET_DIR="$coverage_cargo_dir"
+        export CARGO_LLVM_COV_BUILD_DIR="$coverage_cargo_dir"
         prepare_dependencies
         run_latest rs-infra-coverage --project "$project_root" collect "$@"
         "$shared_root/.infra/lib/coverage-report.sh"

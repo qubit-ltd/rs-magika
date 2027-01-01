@@ -45,4 +45,16 @@ fi
 # The wrapper marker authorizes only this re-entry; do not pass it to children.
 unset _RS_INFRA_CI_CHECK_LOCK_WRAPPED
 
+if [[ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" && $# -eq 0 ]]; then
+    local_matrix="$project_root/.infra/ci/check-json-feature-matrix.py"
+    if [[ -f "$local_matrix" ]]; then
+        python3 "$local_matrix"
+    fi
+fi
+
+if [[ $(uname -s) == Darwin ]]; then
+    export RS_FS_LOCAL_CARGO_FUZZ_PATH="$PATH"
+    export PATH="$project_root/.infra/ci/darwin:$PATH"
+fi
+
 exec "$project_root/.infra/bootstrap.sh" .infra/bin/ci-check.sh "$@"
