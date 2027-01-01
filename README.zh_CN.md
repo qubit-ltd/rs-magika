@@ -24,13 +24,13 @@ Python 内容实际执行一次推理；依赖和启动示例见[用户手册](d
 
 ```toml
 [dependencies]
-qubit-mime = "0.22"
-qubit-magika = "0.18"
+qubit-mime = "^0.23"
+qubit-magika = "^0.19"
 qubit-spi = "0.14"
 qubit-operation = "0.3.2"
 ```
 
-上面的应用清单保留示例所需的直接依赖。`qubit-local-files ^0.6` 是 `qubit-mime` 引入的生产依赖，应用无需直接声明它。截至 2026-11-25，crates.io 最新非 yanked 版本为 `qubit-magika` 0.16.0、`qubit-mime` 0.21.1、`qubit-fs` 0.3.3、`qubit-operation` 0.3.1 和 `qubit-local-files` 0.5.4。所需的 Magika 0.18、MIME 0.22、FS 0.4 和 Operation 0.3.2 尚未发布，因此 `--registry-only` 无法解析此应用。请使用[依赖表](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)中的固定同级源码 checkout，并从仓库根运行 `python3 .infra/check-readme-examples.py`。checker 默认只用 default features 编译提取出的中英文程序；增加 `--run-example` 后，才会分别用 default 和 `inventory` 运行这两份程序。锁定的 `readme_consumer` fixture 是隔离动态加载应用，Magika 关闭了默认 features，因此它的依赖图不同于本仓库根清单启用 bundled runtime 的默认图。dynamic-loader CI 按 host 过滤 feature 图 metadata，先检查 `dynamic_loader` 的 feature 图，再编译其普通二进制，以验证常规应用依赖能否编译 `ort::init_from`；随后检查 `readme_consumer` 在 default、`inventory` 下的 feature 图，以及针对其他平台依赖的负例，再编译 default 配置，最后用两种配置运行该 fixture 并隔离加载 ONNX Runtime。
+上面的应用清单保留示例所需的直接依赖。`qubit-local-files ^0.6` 是 `qubit-mime` 引入的生产依赖，应用无需直接声明它。截至 2026-11-25，crates.io 最新非 yanked 版本为 `qubit-magika` 0.16.0、`qubit-mime` 0.21.1、`qubit-fs` 0.3.3、`qubit-operation` 0.3.1 和 `qubit-local-files` 0.5.4。所需的 qubit-magika ^0.19、MIME 0.22、FS 0.4 和 Operation 0.3.2 尚未发布，因此 `--registry-only` 无法解析此应用。请使用[依赖表](https://github.com/qubit-ltd/rs-magika/blob/main/.infra/ci/pinned-source-dependencies.tsv)中的固定同级源码 checkout，并从仓库根运行 `python3 .infra/check-readme-examples.py`。checker 默认只用 default features 编译提取出的中英文程序；增加 `--run-example` 后，才会分别用 default 和 `inventory` 运行这两份程序。锁定的 `readme_consumer` fixture 是隔离动态加载应用，Magika 关闭了默认 features，因此它的依赖图不同于本仓库根清单启用 bundled runtime 的默认图。dynamic-loader CI 按 host 过滤 feature 图 metadata，先检查 `dynamic_loader` 的 feature 图，再编译其普通二进制，以验证常规应用依赖能否编译 `ort::init_from`；随后检查 `readme_consumer` 在 default、`inventory` 下的 feature 图，以及针对其他平台依赖的负例，再编译 default 配置，最后用两种配置运行该 fixture 并隔离加载 ONNX Runtime。
 
 ## 快速开始
 

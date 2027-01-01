@@ -438,7 +438,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
     let waker = std::task::Waker::from(Arc::new(ThreadWake(std::thread::current())));
     let mut context = Context::from_waker(&waker);
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
     let start = std::time::Instant::now();
     loop {
         if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
@@ -455,7 +455,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
 fn poll_for<F: Future>(future: F, timeout: Duration) -> Option<F::Output> {
     let waker = std::task::Waker::noop();
     let mut context = Context::from_waker(waker);
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
     let start = std::time::Instant::now();
     loop {
         if let Poll::Ready(value) = future.as_mut().poll(&mut context) {

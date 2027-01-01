@@ -667,7 +667,7 @@ mod tests {
                     wake_count: child_wake_count_for_task,
                 });
                 let child_waker = Waker::from(Arc::clone(&child_probe));
-                let mut child_wait = Box::pin(handoff.wait_for_child_admission(&scope));
+                let mut child_wait = std::pin::pin!(handoff.wait_for_child_admission(&scope));
                 {
                     let mut context = std::task::Context::from_waker(&child_waker);
                     assert!(std::future::Future::poll(child_wait.as_mut(), &mut context).is_pending());
@@ -950,7 +950,7 @@ mod tests {
             observed_active: Arc::clone(&observed_active),
         }));
         let mut context = std::task::Context::from_waker(&waker);
-        let mut stopped = Box::pin(state.wait_stopped());
+        let mut stopped = std::pin::pin!(state.wait_stopped());
         assert!(std::future::Future::poll(stopped.as_mut(), &mut context).is_pending());
 
         state.request_stop();

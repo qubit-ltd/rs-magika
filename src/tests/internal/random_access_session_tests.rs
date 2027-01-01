@@ -56,6 +56,7 @@ use qubit_fs::spi::SpiFuture;
 use qubit_fs::spi::StatRequest;
 use qubit_fs::spi::StatResponse;
 use qubit_io::AsyncInput as AsyncStreamInput;
+use qubit_io::TransferError;
 use qubit_mime::MimeConfig;
 use qubit_mime::MimeDetectorBackend;
 use qubit_operation::GroupOptions;
@@ -299,7 +300,7 @@ impl AsyncStreamInput for AsyncFixtureStream {
         output: &mut [u8],
         index: usize,
         count: usize,
-    ) -> Poll<std::io::Result<usize>> {
+    ) -> Poll<Result<usize, TransferError>> {
         let this = self.as_mut().get_mut();
         if count == 0 {
             return Poll::Ready(Ok(0));
@@ -640,7 +641,7 @@ fn test_async_session_stop_after_cooperative_yield_does_not_start_next_read() {
     let stop = Arc::new(Atomic::<bool>::new(false));
     let should_stop = Arc::clone(&stop);
     let io_in_flight = Arc::new(Atomic::<bool>::new(false));
-    let mut future = Box::pin(crate::internal::read_async_session_with_stop(
+    let mut future = std::pin::pin!(crate::internal::read_async_session_with_stop(
         &mut reader,
         content.len() as u64,
         &mut budget,
@@ -867,7 +868,7 @@ fn test_blocked_single_poll_is_supervised_and_released_by_parent_thread() {
         });
         let waker = std::task::Waker::from(wake);
         let mut context = Context::from_waker(&waker);
-        let mut future = Box::pin(BlockInsidePoll {
+        let mut future = std::pin::pin!(BlockInsidePoll {
             gate: worker_gate,
             entered: entered_tx,
         });

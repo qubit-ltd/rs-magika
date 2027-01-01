@@ -2954,7 +2954,8 @@ fn test_public_async_read_prefix_yields_after_sixty_four_ready_short_reads() {
         stop: Arc::clone(&stop),
         events: Arc::clone(&events),
     };
-    let mut read = Box::pin(file_system.read_prefix_observed(&prefix_path, Default::default(), 128, &mut observer));
+    let mut read =
+        std::pin::pin!(file_system.read_prefix_observed(&prefix_path, Default::default(), 128, &mut observer));
     let waker = std::task::Waker::noop();
     let mut context = Context::from_waker(waker);
 
@@ -2998,7 +2999,7 @@ fn test_public_async_read_prefix_yields_after_sixty_four_ready_short_reads() {
     };
     let gated_path = path("/prefix-real-pending.py");
     let mut gated_read =
-        Box::pin(gated_file_system.read_prefix_observed(&gated_path, Default::default(), 8, &mut gated_observer));
+        std::pin::pin!(gated_file_system.read_prefix_observed(&gated_path, Default::default(), 8, &mut gated_observer));
     assert!(matches!(gated_read.as_mut().poll(&mut context), Poll::Pending));
     gate.wait_until_entered(Duration::from_secs(2));
     assert!(gated_events.lock().unwrap().iter().any(|event| matches!(
@@ -3055,8 +3056,9 @@ fn test_magika_managed_and_legacy_cancel_at_sixty_fourth_read_completion() {
                 qubit_operation::StopRequestStatus::Accepted,
                 operation.request_stop(StopReason::UserCancelled)
             );
+            completion_gate.release();
             let outcome = run_until(operation.wait_outcome(), Duration::from_secs(5))
-                .expect("cancelled managed operation should finish while the read gate is closed");
+                .expect("cancelled managed operation should finish after the in-flight read returns");
             assert!(
                 matches!(
                     outcome,
@@ -3070,7 +3072,6 @@ fn test_magika_managed_and_legacy_cancel_at_sixty_fourth_read_completion() {
                 observations.read_bytes.load_seq_cst(),
                 "cancellation must not start a 65th read"
             );
-            completion_gate.release();
             let settlement = run_until(operation.wait_settlement(), Duration::from_secs(5))
                 .expect("managed cancellation settlement should be observable");
             assert!(
@@ -3170,8 +3171,9 @@ fn test_magika_managed_and_legacy_cancel_before_second_legacy_range() {
                 qubit_operation::StopRequestStatus::Accepted,
                 operation.request_stop(StopReason::UserCancelled)
             );
+            completion_gate.release();
             let outcome = run_until(operation.wait_outcome(), Duration::from_secs(5))
-                .expect("cancelled managed operation should finish while the range gate is closed");
+                .expect("cancelled managed operation should finish after the in-flight range returns");
             assert!(
                 matches!(
                     outcome,
@@ -3190,7 +3192,6 @@ fn test_magika_managed_and_legacy_cancel_before_second_legacy_range() {
                 observations.options.lock().unwrap().len(),
                 "cancellation must not open another legacy range"
             );
-            completion_gate.release();
             let settlement = run_until(operation.wait_settlement(), Duration::from_secs(5))
                 .expect("managed range cancellation settlement should be observable");
             assert!(

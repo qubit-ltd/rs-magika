@@ -581,7 +581,7 @@ mod tests {
         let wake_counter = Arc::new(WakeCounter(Atomic::<usize>::new(0)));
         let waker = Waker::from(Arc::clone(&wake_counter));
         let mut context = std::task::Context::from_waker(&waker);
-        let mut wait = Box::pin(state.wait_stopped());
+        let mut wait = std::pin::pin!(state.wait_stopped());
 
         assert!(std::future::Future::poll(wait.as_mut(), &mut context).is_pending());
         assert_eq!(wake_counter.0.load_seq_cst(), 0);

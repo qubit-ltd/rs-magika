@@ -60,7 +60,7 @@ pub(crate) fn poll_before<F: Future>(future: F, stage: &str, timeout: Duration) 
     let deadline = Instant::now() + timeout;
     let waker = Waker::noop();
     let mut context = Context::from_waker(waker);
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
     loop {
         if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
             return output;

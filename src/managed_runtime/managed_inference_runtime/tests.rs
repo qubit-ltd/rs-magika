@@ -1210,7 +1210,8 @@ fn test_admitted_bytes_cancel_returns_before_worker_releases_capacity() {
     let gate_cleanup = ReleaseWorkerGate(Arc::clone(&worker_gate));
     let admission = runtime.reserve_for_provider(None, 4).unwrap();
     let request_runtime = Arc::clone(&runtime);
-    let mut request = Box::pin(async move { request_runtime.detect_bytes_admitted(admission, b"data".to_vec()).await });
+    let mut request =
+        std::pin::pin!(async move { request_runtime.detect_bytes_admitted(admission, b"data".to_vec()).await });
     let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
     let mut context = Context::from_waker(&waker);
     assert!(request.as_mut().poll(&mut context).is_pending());
@@ -1281,7 +1282,7 @@ fn test_unmanaged_content_cancel_returns_before_worker_releases_capacity() {
     ));
     let gate_cleanup = ReleaseWorkerGate(Arc::clone(&worker_gate));
     let request_runtime = Arc::clone(&runtime);
-    let mut request = Box::pin(async move { request_runtime.detect_content_unmanaged(b"data").await });
+    let mut request = std::pin::pin!(async move { request_runtime.detect_content_unmanaged(b"data").await });
     let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
     let mut context = Context::from_waker(&waker);
     assert!(request.as_mut().poll(&mut context).is_pending());
@@ -1355,7 +1356,8 @@ fn test_admitted_bytes_preserve_published_result_when_cancel_follows() {
     let gate_cleanup = ReleaseWorkerGate(Arc::clone(&release_gate));
     let admission = runtime.reserve_for_provider(None, 4).unwrap();
     let request_runtime = Arc::clone(&runtime);
-    let mut request = Box::pin(async move { request_runtime.detect_bytes_admitted(admission, b"data".to_vec()).await });
+    let mut request =
+        std::pin::pin!(async move { request_runtime.detect_bytes_admitted(admission, b"data".to_vec()).await });
     let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
     let mut context = Context::from_waker(&waker);
     assert!(request.as_mut().poll(&mut context).is_pending());
@@ -3457,7 +3459,8 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
     let inference_gate_cleanup = ReleaseWorkerGate(Arc::clone(&inference_gate));
     let first_admission = runtime.reserve_for_provider(None, 8).unwrap();
     let first_runtime = Arc::clone(&runtime);
-    let mut first = Box::pin(async move { first_runtime.detect_bytes_admitted(first_admission, vec![b'a']).await });
+    let mut first =
+        std::pin::pin!(async move { first_runtime.detect_bytes_admitted(first_admission, vec![b'a']).await });
     let waker = std::task::Waker::from(Arc::new(ThreadWake(std::thread::current())));
     let mut context = Context::from_waker(&waker);
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
@@ -3507,7 +3510,7 @@ fn test_provider_driver_safe_drop_before_range_read_releases_queued_capacity() {
     let success_admission = runtime.reserve_for_provider(None, 8).unwrap();
     let success_runtime = Arc::clone(&runtime);
     let success_input = Arc::clone(&success_reads);
-    let mut success = Box::pin(async move {
+    let mut success = std::pin::pin!(async move {
         success_runtime
             .detect_async_input_admitted_test(
                 success_admission,

@@ -285,7 +285,7 @@ mod tests {
             panic!("poison task result lock before future polling");
         })
         .join();
-        let mut future = Box::pin(InferenceFuture::new(Arc::clone(&state)));
+        let mut future = std::pin::pin!(InferenceFuture::new(Arc::clone(&state)));
         let wake_counter = Arc::new(WakeCounter(qubit_atomic::Atomic::new(0)));
         let waker = Waker::from(Arc::clone(&wake_counter));
         let mut context = Context::from_waker(&waker);

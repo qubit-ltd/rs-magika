@@ -5,7 +5,7 @@
 ## Purpose and Audience
 
 This guide is for Rust applications that use `qubit-mime` and need Magika to
-classify file content. It covers `qubit-magika` 0.18, which requires Rust 1.100.1.
+classify file content. It covers `qubit-magika` ^0.19, which requires Rust 1.100.1.
 The crate supplies the `MagikaMimeDetector` implementation and an optional
 `MagikaMimeDetectorProvider`; it does not replace `qubit-mime`'s detector
 selection or MIME policy.
@@ -36,7 +36,7 @@ or `MagikaMimeDetectorProvider::managed_runtime` reuses it without initializing
 another session. Inference calls made through one detector are serialized
 internally, so one initialized detector can be shared with `Arc`.
 
-For link-time discovery, enable `qubit-magika = { version = "0.18", features =
+For link-time discovery, enable `qubit-magika = { version = "^0.19", features =
 ["inventory"] }`. This submits `MagikaMimeDetectorProvider::new()` to the MIME
 detector inventory; `MimeDetectorRegistry::builtin()` then includes `magika`
 while retaining `repository` as its default. A provider configured with a
@@ -89,8 +89,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-qubit-magika = { version = "0.18", path = "../rs-magika" }
-qubit-mime = { version = "0.22", path = "../rs-mime" }
+qubit-magika = { version = "^0.19", path = "../rs-magika" }
+qubit-mime = { version = "^0.23", path = "../rs-mime" }
 qubit-fs = { version = "0.4", path = "../rs-fs", default-features = false, features = ["async"] }
 qubit-operation = { version = "0.3.2", path = "../rs-operation" }
 qubit-spi = "0.14"
@@ -111,7 +111,7 @@ their own lock file.
 
 The published default feature, `bundled-onnxruntime`, is enabled by this root
 manifest. To use the synchronous provider inventory, change the Magika entry
-to `qubit-magika = { version = "0.18", path = "../rs-magika", features = ["inventory"] }`.
+to `qubit-magika = { version = "^0.19", path = "../rs-magika", features = ["inventory"] }`.
 Fixed source and `--registry-only` select dependency sources. The README checker compiles the extracted English and Chinese consumers with default features; `--run-example` additionally runs both with default and `inventory` features. The repository's locked [`readme_consumer` fixture](https://github.com/qubit-ltd/rs-magika/blob/main/tests/fixtures/readme_consumer/Cargo.toml) is an isolated dynamic-loading consumer with Magika default features disabled, so its graph differs from this root manifest's bundled default. Dynamic-loading CI filters feature-graph metadata for the host, checks the separate [`dynamic_loader` fixture's](https://github.com/qubit-ltd/rs-magika/blob/main/tests/fixtures/dynamic_loader/Cargo.toml) feature graph, then compiles its ordinary binary to verify that normal application dependencies can build `ort::init_from`. It next checks `readme_consumer` with default and `inventory` features and a negative graph for a dependency limited to another platform, compiles the default consumer, and runs both configurations using isolated ONNX Runtime loading.
 
 The application manifest above keeps the direct dependencies used by the
@@ -119,9 +119,9 @@ example. `qubit-local-files ^0.6` is a production dependency brought in by
 `qubit-mime`; applications do not need to list it directly. As of 2026-11-25,
 the latest non-yanked crates.io versions are `qubit-magika` 0.16.0,
 `qubit-mime` 0.21.1, `qubit-fs` 0.3.3, `qubit-operation` 0.3.1, and
-`qubit-local-files` 0.5.4. The required Magika 0.18, MIME 0.22, FS 0.4, and
+`qubit-local-files` 0.5.4. The required qubit-magika ^0.19, MIME 0.22, FS 0.4, and
 Operation 0.3.2 releases are not yet available, so the registry-only check
-cannot resolve `qubit-magika = "^0.18"`. Until they are published, use the
+cannot resolve `qubit-magika = "^0.19"`. Until they are published, use the
 fixed source-checkout procedure above and compile the guide examples with
 `python3 .infra/check-managed-guide-examples.py` from the source checkout.
 
@@ -140,7 +140,7 @@ Add the crate versions used by this release:
 As of 2026-11-25, the latest non-yanked crates.io versions are
 `qubit-magika` 0.16.0, `qubit-mime` 0.21.1, `qubit-fs` 0.3.3,
 `qubit-operation` 0.3.1, and `qubit-local-files` 0.5.4. This guide needs
-Magika 0.18, MIME 0.22, FS 0.4, and Operation 0.3.2. `qubit-local-files
+qubit-magika ^0.19, MIME 0.22, FS 0.4, and Operation 0.3.2. `qubit-local-files
 ^0.6` is a production dependency of `qubit-mime`, so the application need not
 declare it directly. Until the required releases are available, follow the
 fixed source-checkout procedure in [Conceptual Model](#conceptual-model) and
@@ -148,8 +148,8 @@ run `python3 .infra/check-managed-guide-examples.py` from the source checkout.
 
 ```toml
 [dependencies]
-qubit-mime = "0.22"
-qubit-magika = "0.18"
+qubit-mime = "^0.23"
+qubit-magika = "^0.19"
 qubit-spi = "0.14"
 qubit-fs = "0.4" # needed when calling detect_path directly
 ```
@@ -336,8 +336,8 @@ into an application:
 <!-- managed-dependencies-start -->
 ```toml
 [dependencies]
-qubit-magika = "0.18"
-qubit-mime = "0.22"
+qubit-magika = "^0.19"
+qubit-mime = "^0.23"
 qubit-operation = "0.3.2"
 qubit-fs = { version = "0.4", default-features = false, features = ["async"] }
 ```
@@ -392,7 +392,7 @@ application-owned runtime.
 
 To use an ONNX Runtime library supplied by the application, disable the bundled
 binary and enable `ort`'s dynamic loader. These declarations are copy-pasteable
-and keep the versions aligned with `qubit-magika` 0.18:
+and keep the versions aligned with `qubit-magika` ^0.19:
 
 If the registry prerequisites are not yet available, use the fixed
 source-checkout procedure in [Conceptual Model](#conceptual-model); the
@@ -401,8 +401,8 @@ managed and custom ONNX dependency blocks use the same procedure.
 <!-- dynamic-loader-application-start -->
 ```toml
 [dependencies]
-qubit-magika = { version = "0.18", path = "../rs-magika", default-features = false }
-qubit-mime = { version = "0.22", path = "../rs-mime" }
+qubit-magika = { version = "^0.19", path = "../rs-magika", default-features = false }
+qubit-mime = { version = "^0.23", path = "../rs-mime" }
 qubit-operation = { version = "0.3.2", path = "../rs-operation" }
 qubit-fs = { version = "0.4", path = "../rs-fs", default-features = false, features = ["async"] }
 qubit-spi = "0.14"
@@ -809,7 +809,7 @@ current upstream trait does not pass one.
 
 When upgrading a pre-0.14 integration, apply these changes in order:
 
-1. Use Rust 1.100.1 and upgrade to `qubit-magika 0.18`, `qubit-mime 0.22`,
+1. Use Rust 1.100.1 and upgrade to `qubit-magika ^0.19`, `qubit-mime ^0.23`,
    `qubit-fs 0.4`, `qubit-spi 0.14`, and `qubit-operation 0.3.2`.
 2. Keep provider registration and detector configuration separate: register
    `MagikaMimeDetectorProvider`, select `magika`, then call

@@ -49,6 +49,8 @@ use qubit_fs::spi::StatRequest;
 use qubit_fs::spi::StatResponse;
 use qubit_io::AsyncInput;
 use qubit_io::Input;
+use qubit_io::TransferError;
+use qubit_io::TransferProgress;
 
 #[derive(Clone)]
 pub(crate) struct ProviderFileSystemSpi {
@@ -820,8 +822,9 @@ impl ProviderReader {
 impl Input for ProviderReader {
     type Item = u8;
 
-    unsafe fn read_unchecked(&mut self, output: &mut [u8], index: usize, count: usize) -> io::Result<usize> {
+    unsafe fn read_unchecked(&mut self, output: &mut [u8], index: usize, count: usize) -> Result<usize, TransferError> {
         self.read_bytes(&mut output[index..index + count])
+            .map_err(|error| TransferError::from_io(error, TransferProgress::Exact(0)))
     }
 }
 
@@ -834,7 +837,7 @@ impl AsyncInput for ProviderReader {
         output: &mut [u8],
         index: usize,
         count: usize,
-    ) -> std::task::Poll<io::Result<usize>> {
+    ) -> std::task::Poll<Result<usize, TransferError>> {
         self.observations.record_poll();
         if let Some(hook) = &self.read_poll_hook {
             hook();
@@ -850,6 +853,9 @@ impl AsyncInput for ProviderReader {
             }
             self.read_wait_pending = false;
         }
-        std::task::Poll::Ready(self.read_bytes(&mut output[index..index + count]))
+        std::task::Poll::Ready(
+            self.read_bytes(&mut output[index..index + count])
+                .map_err(|error| TransferError::from_io(error, TransferProgress::Exact(0))),
+        )
     }
 }

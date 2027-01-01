@@ -45,6 +45,8 @@ use qubit_fs::spi::StatRequest;
 use qubit_fs::spi::StatResponse;
 use qubit_io::AsyncInput;
 use qubit_io::Input;
+use qubit_io::TransferError;
+use qubit_io::TransferProgress;
 
 const ID: &str = "magika-provider-input-test";
 
@@ -289,8 +291,9 @@ impl ProviderReader {
 impl Input for ProviderReader {
     type Item = u8;
 
-    unsafe fn read_unchecked(&mut self, output: &mut [u8], index: usize, count: usize) -> io::Result<usize> {
+    unsafe fn read_unchecked(&mut self, output: &mut [u8], index: usize, count: usize) -> Result<usize, TransferError> {
         self.read_bytes(&mut output[index..index + count])
+            .map_err(|error| TransferError::from_io(error, TransferProgress::Exact(0)))
     }
 }
 
@@ -303,7 +306,7 @@ impl AsyncInput for ProviderReader {
         output: &mut [u8],
         index: usize,
         count: usize,
-    ) -> std::task::Poll<io::Result<usize>> {
+    ) -> std::task::Poll<Result<usize, TransferError>> {
         if self.async_pending_once {
             self.async_pending_once = false;
             if let Some(observed) = &self.async_pending_observed {
@@ -311,6 +314,9 @@ impl AsyncInput for ProviderReader {
             }
             return std::task::Poll::Pending;
         }
-        std::task::Poll::Ready(self.read_bytes(&mut output[index..index + count]))
+        std::task::Poll::Ready(
+            self.read_bytes(&mut output[index..index + count])
+                .map_err(|error| TransferError::from_io(error, TransferProgress::Exact(0))),
+        )
     }
 }

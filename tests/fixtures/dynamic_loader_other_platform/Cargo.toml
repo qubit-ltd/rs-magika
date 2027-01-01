@@ -7,8 +7,8 @@ publish = false
 [workspace]
 
 [dependencies]
-qubit-mime = { version = "^0.22", path = "../../../../rs-mime" }
-qubit-operation = { version = "^0.3.2", path = "../../../../rs-operation" }
+qubit-mime = { version = "^0.23" }
+qubit-operation = { version = "^0.5" }
 ort = { version = ">=2.0.0-rc.12,<2.1", default-features = false, features = ["std", "ndarray", "load-dynamic", "api-24"] }
 
 [target.'cfg(windows)'.dependencies]

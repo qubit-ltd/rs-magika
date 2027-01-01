@@ -165,7 +165,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
 
     let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
     let mut context = Context::from_waker(&waker);
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         if let Poll::Ready(output) = future.as_mut().poll(&mut context) {

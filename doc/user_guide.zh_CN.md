@@ -5,7 +5,7 @@
 ## 手册目标与读者
 
 本手册面向使用 `qubit-mime`、需要通过 Magika 判断文件内容的 Rust 应用。内容对应
-`qubit-magika` 0.18，最低 Rust 版本为 1.100.1。crate 提供
+`qubit-magika` ^0.19，最低 Rust 版本为 1.100.1。crate 提供
 `MagikaMimeDetector` 及可选的 `MagikaMimeDetectorProvider`，但不会替代
 `qubit-mime` 的 detector 选择机制和 MIME 策略。
 
@@ -31,7 +31,7 @@ worker 完成初始化。通过
 注入已有 runtime 时会直接复用，不会再初始化另一个 session。同一个 detector 内部会串行化推理调用，
 因此可以用 `Arc` 在应用中共享它。
 
-需要链接时自动发现时，可启用 `qubit-magika = { version = "0.18", features =
+需要链接时自动发现时，可启用 `qubit-magika = { version = "^0.19", features =
 ["inventory"] }`。这会将 `MagikaMimeDetectorProvider::new()` 提交给 MIME detector
 inventory；`MimeDetectorRegistry::builtin()` 随后会包含 `magika`，但默认选择仍为
 `repository`。配置媒体流分类器的 Provider 仍需显式构造和注册。
@@ -72,8 +72,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-qubit-magika = { version = "0.18", path = "../rs-magika" }
-qubit-mime = { version = "0.22", path = "../rs-mime" }
+qubit-magika = { version = "^0.19", path = "../rs-magika" }
+qubit-mime = { version = "^0.23", path = "../rs-mime" }
 qubit-fs = { version = "0.4", path = "../rs-fs", default-features = false, features = ["async"] }
 qubit-operation = { version = "0.3.2", path = "../rs-operation" }
 qubit-spi = "0.14"
@@ -91,7 +91,7 @@ lock 文件。本仓库源码 checker 使用相同的根清单结构。仅使用
 path 或 patch，并使用自己的 lock 文件。
 
 此根清单默认启用 `bundled-onnxruntime`。若要启用同步 Provider inventory，
-将 Magika 项改为 `qubit-magika = { version = "0.18", path = "../rs-magika", features = ["inventory"] }`。
+将 Magika 项改为 `qubit-magika = { version = "^0.19", path = "../rs-magika", features = ["inventory"] }`。
 固定源码与 `--registry-only` 用于选择依赖来源。README checker 默认只用 default features 编译提取出的中英文程序；增加 `--run-example` 后，才会分别用 default 和 `inventory` 运行两份程序。
 仓库锁定的[独立 `readme_consumer` fixture](https://github.com/qubit-ltd/rs-magika/blob/main/tests/fixtures/readme_consumer/Cargo.toml)用于隔离动态加载；它关闭了 Magika 默认 features，因此依赖图不同于本仓库根清单启用 bundled runtime 的默认图。动态加载 CI 按 host 过滤 feature 图 metadata，先检查独立 [`dynamic_loader` fixture](https://github.com/qubit-ltd/rs-magika/blob/main/tests/fixtures/dynamic_loader/Cargo.toml)的 feature 图，再编译其普通二进制以验证常规应用依赖能否编译 `ort::init_from`；随后检查 `readme_consumer` 在 default、`inventory` 下的 feature 图及针对其他平台依赖的负例，再编译 default 配置，最后用两种配置运行该 fixture。
 
@@ -109,15 +109,15 @@ path 或 patch，并使用自己的 lock 文件。
 `qubit-mime` 引入的生产依赖，应用无需直接声明它。截至 2026-11-25，crates.io
 最新非 yanked 版本为 `qubit-magika` 0.16.0、`qubit-mime` 0.21.1、`qubit-fs`
 0.3.3、`qubit-operation` 0.3.1 和 `qubit-local-files` 0.5.4。所需的 Magika
-0.18、MIME 0.22、FS 0.4 和 Operation 0.3.2 尚未发布，因此 registry-only
-检查无法解析 `qubit-magika = "^0.18"`。所需版本发布前，请按[概念模型](#概念模型)
+^0.19、MIME 0.22、FS 0.4 和 Operation 0.3.2 尚未发布，因此 registry-only
+检查无法解析 `qubit-magika = "^0.19"`。所需版本发布前，请按[概念模型](#概念模型)
 中的固定源码 checkout 步骤操作，并在源码仓库运行
 `python3 .infra/check-managed-guide-examples.py`。
 
 ```toml
 [dependencies]
-qubit-mime = "0.22"
-qubit-magika = "0.18"
+qubit-mime = "^0.23"
+qubit-magika = "^0.19"
 qubit-spi = "0.14"
 qubit-fs = "0.4" # 直接调用 detect_path 时需要
 ```
@@ -257,8 +257,8 @@ classifier；需要同时配置两者时请使用 builder。classifier 失败时
 <!-- managed-dependencies-start -->
 ```toml
 [dependencies]
-qubit-magika = "0.18"
-qubit-mime = "0.22"
+qubit-magika = "^0.19"
+qubit-mime = "^0.23"
 qubit-operation = "0.3.2"
 qubit-fs = { version = "0.4", default-features = false, features = ["async"] }
 ```
@@ -323,7 +323,7 @@ provider-path 检测调用它。path backend 将候选 MIME type 返回给高层
 ## 自定义 ONNX Runtime 配置
 
 如果应用自行提供 ONNX Runtime，可以关闭 bundled binary，并启用 `ort` 的动态加载器。
-下面的声明可以直接复制，并与 `qubit-magika 0.18` 版本保持一致：
+下面的声明可以直接复制，并与 `qubit-magika ^0.19` 版本保持一致：
 
 若 registry 前置版本尚未发布，请按[概念模型](#概念模型)中的固定源码 checkout 步骤操作；
 受管依赖块和自定义 ONNX 依赖块共用该步骤。
@@ -331,8 +331,8 @@ provider-path 检测调用它。path backend 将候选 MIME type 返回给高层
 <!-- dynamic-loader-application-start -->
 ```toml
 [dependencies]
-qubit-magika = { version = "0.18", path = "../rs-magika", default-features = false }
-qubit-mime = { version = "0.22", path = "../rs-mime" }
+qubit-magika = { version = "^0.19", path = "../rs-magika", default-features = false }
+qubit-mime = { version = "^0.23", path = "../rs-mime" }
 qubit-operation = { version = "0.3.2", path = "../rs-operation" }
 qubit-fs = { version = "0.4", path = "../rs-fs", default-features = false, features = ["async"] }
 qubit-spi = "0.14"
@@ -628,7 +628,7 @@ Rust panic，不涵盖 native 崩溃或 `panic = abort`。
 
 从 0.14 以前的集成版本升级时，按以下顺序处理：
 
-1. 将配套依赖升级到 `qubit-magika 0.18`、`qubit-mime 0.22`、`qubit-fs 0.4`、
+1. 将配套依赖升级到 `qubit-magika ^0.19`、`qubit-mime ^0.23`、`qubit-fs 0.4`、
    `qubit-spi 0.14` 和 `qubit-operation 0.3.2`，并使用 Rust 1.100.1。
 2. 保持 provider 注册和 detector 配置分离：注册
    `MagikaMimeDetectorProvider`，选择 `magika`，然后调用

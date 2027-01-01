@@ -332,7 +332,7 @@ fn test_legacy_yield_clears_actual_io_before_observing_cancellation() {
         stop_seen: Arc::clone(&stop_seen),
         read_bytes: 0,
     };
-    let mut future = Box::pin(read_async_segments_observed(
+    let mut future = std::pin::pin!(read_async_segments_observed(
         &file_system,
         &path,
         None,

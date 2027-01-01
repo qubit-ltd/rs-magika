@@ -4,7 +4,7 @@
 
 - 状态：历史提案。部分机制已落地；本文不是当前实现的完整说明，也不是该提案全部要求已经验收的证明。
 - 日期：2026-11-11。
-- 当前版本：qubit-magika 0.18.0；下一破坏性版本：0.19.0。
+- 当前版本：qubit-magika 0.19.0；下一破坏性版本：0.20.0。
 - 与 qubit-mime 0.22.0 的异步后端契约配套。
 - 当前行为请参阅[用户指南](user_guide.md)；提案逐项状态及代码、测试证据见下方对照表。
 
@@ -57,9 +57,9 @@
 | 受理请求受 runtime 字节预算约束 | `src/managed_runtime/byte_budget.rs`、`src/managed_runtime/managed_inference_runtime.rs` | `managed_runtime/managed_inference_runtime/tests.rs::test_runtime_submit_rejects_aggregate_byte_budget_overflow`、`test_scope_less_pending_read_keeps_budget_after_worker_done` | 已实现；detector 请求上限见 `src/magika_mime_detector.rs::detect_async_provider_path_managed` 的 `max_bytes` 检查 |
 | 借用输入仅在准入后复制 | `src/managed_runtime/managed_inference_runtime.rs::detect_content_unmanaged_with_copy` | `test_borrowed_content_accepted_copies_once`、`test_borrowed_content_closed_does_not_copy`、`test_borrowed_content_full_does_not_copy`、`test_borrowed_content_budget_rejection_does_not_copy` | 已实现；只证明该入口的准入/复制次序 |
 | 有界 executor worker 执行已接纳作业 | `src/managed_runtime/managed_inference_runtime.rs` 的 worker 与 admission 队列 | `test_first_receive_gate_delivers_two_admitted_jobs_and_rejects_third`；真实 Provider Drain 路径另见 `test_drain_real_managed_provider_route_completes_gated_read` | 已实现；这些确定性闸门测试不构成吞吐或生产延迟测量 |
-| scope 接纳拒绝会回滚登记，不累积资源 | `src/managed_runtime/managed_inference_runtime.rs` | `managed_runtime/managed_inference_runtime/tests.rs::test_scope_admission_repeated_failures_do_not_accumulate`、`test_scope_admission_failure_preserves_other_request` | 已实现；适用于 qubit-magika 0.18 / qubit-operation ^0.3 |
+| scope 接纳拒绝会回滚登记，不累积资源 | `src/managed_runtime/managed_inference_runtime.rs` | `managed_runtime/managed_inference_runtime/tests.rs::test_scope_admission_repeated_failures_do_not_accumulate`、`test_scope_admission_failure_preserves_other_request` | 已实现；适用于 qubit-magika ^0.19 / qubit-operation ^0.3 |
 | Drain 关闭准入后仍完成已接纳请求 | `src/managed_runtime/managed_inference_runtime.rs` | `managed_runtime/managed_inference_runtime/tests.rs::test_drain_admitted_provider_completes_after_gate_closes`、`test_drain_real_managed_provider_route_completes_gated_read` | 已实现；不代表不可确认的 Provider I/O 会被强制中断 |
-| 超时后并发续观 worker 退出 | `src/managed_runtime/managed_inference_runtime.rs` 与 shutdown report | `managed_runtime/managed_inference_runtime/tests.rs::test_drain_timeout_can_be_observed_again_by_multiple_shutdown_callers` | 已实现；适用于 qubit-magika 0.18 / qubit-operation ^0.3 |
+| 超时后并发续观 worker 退出 | `src/managed_runtime/managed_inference_runtime.rs` 与 shutdown report | `managed_runtime/managed_inference_runtime/tests.rs::test_drain_timeout_can_be_observed_again_by_multiple_shutdown_callers` | 已实现；适用于 qubit-magika ^0.19 / qubit-operation ^0.3 |
 | 为任意输入提供 async content worker hook | `src/magika_mime_detector.rs` 的 [`MimeDetectorBackend::guess_from_content_async`](../src/magika_mime_detector.rs) 及 `managed_inference_runtime.rs::detect_content_unmanaged` | `managed_runtime/managed_inference_runtime/tests.rs::test_unmanaged_content_waits_for_worker_settlement_after_business_result`、`test_unmanaged_content_cancel_returns_before_worker_releases_capacity` | 当前 legacy hook 无父 scope；普通完成会等资源结算，runtime Cancel 可先返回业务停止错误，worker 仍保留输入和容量。该证据不代表历史提案中的公共 managed hook 已实现 |
 | 业务 outcome、资源结算观察与 worker join 分离 | `src/managed_runtime/managed_inference_shutdown_report.rs`、`src/magika_mime_detector.rs` managed API | `src/tests/managed_operation_tests.rs::test_public_child_result_precedes_worker_resource_release`、`tests/provider_path_tests.rs::test_legacy_async_hook_returns_cancel_result_while_provider_resources_remain_held` | 已实现；`Pending` 只是有界观察，`Ready` 可带未释放资源的负面报告；`worker_stopped` 只证明 worker 已 join |
 | 提案中的完整准备 API、同步托管 API、公共 handle 协议、性能目标及全部 feature/MSRV 验收 | 本表未逐项审计其当前代码和验收证据 | 未建立完整对应测试证据 | 未核实；不得据此声称完成 |
