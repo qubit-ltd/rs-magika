@@ -247,13 +247,13 @@ fn test_public_managed_provider_worker_panic_reports_failure_and_settlement() {
     assert!(queued_error.to_string().contains("worker panic"));
     let settlement = block_on(operation.wait_settlement(), "provider worker panic settlement");
     assert!(settlement.all_released());
+    let report = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2));
+    assert!(report.worker_stopped);
+    assert!(!report.worker_panicked);
     let snapshot = runtime.snapshot();
     assert!(snapshot.faulted);
     assert_eq!(0, snapshot.reserved_bytes);
     assert_eq!(0, snapshot.unconfirmed_provider_io);
-    let report = runtime.shutdown_blocking(ShutdownMode::Drain, Duration::from_secs(2));
-    assert!(report.worker_stopped);
-    assert!(!report.worker_panicked);
 }
 
 #[test]

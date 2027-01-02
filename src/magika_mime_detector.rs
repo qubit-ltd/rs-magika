@@ -1245,11 +1245,14 @@ mod tests {
     use qubit_mime::ContentRequirement;
     use qubit_mime::MimeConfig;
     use qubit_mime::MimeContentBackend;
+    #[cfg(unix)]
     use qubit_mime::MimeDetectionPolicy;
     use qubit_mime::MimeDetector;
     use qubit_mime::MimeDetectorBackend;
     use qubit_mime::MimeError;
+    #[cfg(unix)]
     use qubit_mime::MimeRepository;
+    #[cfg(unix)]
     use qubit_mime::RepositoryMimeDetector;
     use qubit_operation::ChildFailureSummary;
     use qubit_operation::ChildOutcomeKind;
